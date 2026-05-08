@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hospital.mapper.HealthRiskAssessmentMapper">
+
+    <!--
+      取患者评估历史（按评估日期、创建时间双重倒序），
+      便于页面默认展示“最近一次评估结果”。
+    -->
+    <select id="selectLatestByPatientId" resultType="com.hospital.domain.entity.HealthRiskAssessment">
+        SELECT * FROM health_risk_assessment
+        WHERE patient_id = #{patientId}
+        ORDER BY assessment_date DESC, create_time DESC
+    </select>
+
+    <!-- 近时间窗口内高风险记录（overall_risk_level >= 3）用于复评与看板统计。 -->
+    <select id="selectHighRiskPatients" resultType="com.hospital.domain.entity.HealthRiskAssessment">
+        SELECT * FROM health_risk_assessment
+        WHERE overall_risk_level &gt;= 3
+          AND assessment_date &gt;= #{startDate}
+        ORDER BY risk_score DESC
+    </select>
+
+    <select id="countHighRiskDistinctPatientsByMonth" resultType="com.hospital.domain.vo.report.HighRiskMonthRow">
+        SELECT DATE_FORMAT(a.assessment_date, '%Y-%m') AS yearMonth,
+               COUNT(DISTINCT a.patient_id) AS distinctPatients
+        FROM health_risk_assessment a
+        WHERE a.overall_risk_level &gt;= 2
+          AND a.assessment_date &gt;= #{startDate}
+          AND a.assessment_date &lt;= #{endDate}
+          AND (#{doctorId} IS NULL OR a.doctor_id = #{doctorId})
+          AND (#{diseaseTypeId} IS NULL OR EXISTS (
+              SELECT 1 FROM patient_record pr
+              WHERE pr.id = a.patient_record_id
+                AND pr.disease_type_id = #{diseaseTypeId}
+          ))
+        GROUP BY DATE_FORMAT(a.assessment_date, '%Y-%m')
+        ORDER BY yearMonth ASC
+    </select>
+</mapper>

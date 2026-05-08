@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hospital.mapper.FollowUpTaskMapper">
+
+    <!--
+      患者侧待确认任务：
+      apply_status=1 表示待患者确认，task_type=3 表示需要患者确认的申请型任务。
+    -->
+    <select id="selectPendingConfirmByPatientId" resultType="com.hospital.domain.entity.FollowUpTask">
+        SELECT t.*
+        FROM follow_up_task t
+        INNER JOIN follow_up_plan p ON t.follow_up_plan_id = p.id
+        INNER JOIN patient_record pr ON p.patient_record_id = pr.id
+        INNER JOIN patient pat ON pr.patient_id = pat.id
+        WHERE pat.id = #{patientId}
+          AND t.apply_status = 1
+          AND t.task_type = 3
+        ORDER BY t.task_date ASC
+    </select>
+
+    <!--
+      医生侧待执行任务：
+      已通过申请（2/4）+ 任务未完成（task_status=1）+ 到达执行日期。
+    -->
+    <select id="selectTasksNeedExecute" resultType="com.hospital.domain.entity.FollowUpTask">
+        SELECT * FROM follow_up_task
+        WHERE (apply_status = 2 OR apply_status = 4)
+          AND task_status = 1
+          AND task_date &lt;= #{today}
+        ORDER BY priority DESC, task_date ASC
+    </select>
+
+    <!-- 按申请状态查询待患者确认任务，通常用于定时提醒或人工审核列表。 -->
+    <select id="selectPendingPatientConfirmTasks" resultType="com.hospital.domain.entity.FollowUpTask">
+        SELECT * FROM follow_up_task
+        WHERE apply_status = #{applyStatus}
+          AND task_type = 3
+        ORDER BY task_date ASC
+    </select>
+
+    <sql id="TaskPatientRecordDiseaseFilter">
+          AND (#{diseaseTypeId} IS NULL OR EXISTS (
+              SELECT 1 FROM patient_record pr
+              WHERE pr.id = follow_up_task.patient_record_id
+                AND pr.disease_type_id = #{diseaseTypeId}
+          ))
+    </sql>
+
+    <select id="aggregateRehabCompletionByMonth" resultType="com.hospital.domain.vo.report.TaskMonthAggRow">
+        SELECT DATE_FORMAT(task_date, '%Y-%m') AS yearMonth,
+               SUM(CASE WHEN task_status = 3 THEN 1 ELSE 0 END) AS completed,
+               SUM(CASE WHEN task_status != 4 THEN 1 ELSE 0 END) AS total
+        FROM follow_up_task
+        WHERE task_type = 3
+          AND task_date &gt;= #{startDate}
+          AND task_date &lt;= #{endDate}
+          AND (#{doctorId} IS NULL OR doctor_id = #{doctorId})
+          <include refid="TaskPatientRecordDiseaseFilter"/>
+        GROUP BY DATE_FORMAT(task_date, '%Y-%m')
+        ORDER BY yearMonth ASC
+    </select>
+
+    <select id="aggregateRoutineCompletionByMonth" resultType="com.hospital.domain.vo.report.TaskMonthAggRow">
+        SELECT DATE_FORMAT(task_date, '%Y-%m') AS yearMonth,
+               SUM(CASE WHEN task_status = 3 THEN 1 ELSE 0 END) AS completed,
+               SUM(CASE WHEN task_status != 4 THEN 1 ELSE 0 END) AS total
+        FROM follow_up_task
+        WHERE task_type != 3
+          AND task_date &gt;= #{startDate}
+          AND task_date &lt;= #{endDate}
+          AND (#{doctorId} IS NULL OR doctor_id = #{doctorId})
+          <include refid="TaskPatientRecordDiseaseFilter"/>
+        GROUP BY DATE_FORMAT(task_date, '%Y-%m')
+        ORDER BY yearMonth ASC
+    </select>
+
+    <select id="aggregatePatientTaskAdherenceBuckets" resultType="com.hospital.domain.vo.report.TaskAdherenceBucketRow">
+        SELECT
+               COALESCE(SUM(CASE WHEN pct &gt;= 80 THEN 1 ELSE 0 END), 0) AS highCount,
+               COALESCE(SUM(CASE WHEN pct &gt;= 50 AND pct &lt; 80 THEN 1 ELSE 0 END), 0) AS mediumCount,
+               COALESCE(SUM(CASE WHEN pct &lt; 50 THEN 1 ELSE 0 END), 0) AS lowCount
+        FROM (
+            SELECT SUM(CASE WHEN t.task_status = 3 THEN 1 ELSE 0 END) * 100.0 /
+                   NULLIF(SUM(CASE WHEN t.task_status != 4 THEN 1 ELSE 0 END), 0) AS pct
+            FROM follow_up_task t
+            WHERE t.task_date &gt;= #{startDate}
+              AND t.task_date &lt;= #{endDate}
+              AND (#{doctorId} IS NULL OR t.doctor_id = #{doctorId})
+              AND (#{diseaseTypeId} IS NULL OR EXISTS (
+                     SELECT 1 FROM patient_record pr
+                     WHERE pr.id = t.patient_record_id
+                       AND pr.disease_type_id = #{diseaseTypeId}
+                   ))
+            GROUP BY t.patient_record_id
+            HAVING SUM(CASE WHEN t.task_status != 4 THEN 1 ELSE 0 END) &gt; 0
+        ) bucketed
+    </select>
+</mapper>

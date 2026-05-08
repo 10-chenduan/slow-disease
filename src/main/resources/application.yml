@@ -1,0 +1,109 @@
+# 后端固定端口 8090（API / Swagger / 根路径重定向均在此端口）
+server:
+  port: 8090
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: "居家康复和远程随访管理平台"
+
+  # 默认不启用 Redis 自动配置：本项目中登录等业务不依赖 Redis，避免未安装/未启动 Redis 时后端无法启动。
+  # 若后续需要 Redis，请删除下面 exclude，并保证 spring.data.redis 可连通。
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+  
+  # 数据源配置
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/slow_disease?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: 123
+  
+  # Redis配置
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: 123
+      database: 0
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+          max-wait: -1ms
+
+# MyBatis-Plus（数据库访问层，替代原 JPA）
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.hospital.domain.entity
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+# JWT配置
+jwt:
+  secret: hospital-slow-disease-management-system-secret-key-2024-please-change-in-production
+  expiration: 86400000  # 24小时（毫秒）
+
+# Swagger配置
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    enabled: true
+  swagger-ui:
+    path: /doc.html
+    enabled: true
+    disable-swagger-default-url: true
+    tags-sorter: alpha
+    operations-sorter: alpha
+  show-actuator: false
+
+# 自定义配置
+app:
+  # AI服务配置（可对接OpenAI、文心一言等）
+  ai:
+    enabled: true
+    api-url: https://api.openai.com/v1/chat/completions
+    api-key: your-api-key-here
+    model: gpt-3.5-turbo
+    timeout: 30000
+  
+  # 健康评估规则配置
+  health-assessment:
+    # 血压正常范围（mmHg）
+    blood-pressure:
+      systolic-normal-min: 90
+      systolic-normal-max: 140
+      diastolic-normal-min: 60
+      diastolic-normal-max: 90
+    # 血糖正常范围（mmol/L）
+    blood-sugar:
+      fasting-normal-min: 3.9
+      fasting-normal-max: 6.1
+      postprandial-normal-min: 3.9
+      postprandial-normal-max: 7.8
+    # 预警阈值
+    warning:
+      blood-pressure-high: 160
+      blood-pressure-low: 90
+      blood-sugar-high: 10.0
+      blood-sugar-low: 3.5
+
+# 日志配置
+logging:
+  level:
+    root: INFO
+    com.hospital: INFO  # 改为INFO级别，减少DEBUG输出
+    com.baomidou.mybatisplus: INFO
+    org.springframework.web: INFO  # Spring Web日志
+    org.springframework.security: INFO  # Spring Security日志
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+

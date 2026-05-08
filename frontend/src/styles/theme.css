@@ -1,0 +1,263 @@
+/* 医生端风格主题样式：全局 Token + 医生端/患者端布局壳主题（与侧栏色一致） */
+:root {
+  /* 默认主色（未挂载医生/患者主题壳时）；登录/注册页用 theme-login-* 覆盖 */
+  --primary-color: #2c7fbe;
+  --primary-hover: #236aa3;
+  --success-color: #67c23a;
+  --success-hover: #5daf34;
+  --warning-color: #e6a23c;
+  --danger-color: #f56c6c;
+  --info-color: #909399;
+  --bg-color: #f5f7fa;
+  --card-bg: #ffffff;
+  --text-primary: #303133;
+  --text-regular: #606266;
+  --text-secondary: #909399;
+  --border-color: #dcdfe6;
+  --page-title-color: var(--primary-color);
+  --header-border: #e4e7ed;
+  /* 患者端首页横幅参考色（由 .theme-patient 覆盖为与侧栏统一的蓝系） */
+  --patient-hero-from: #4da9ff;
+  --patient-hero-via: #409eff;
+  --patient-hero-to: #1890ff;
+  /* 登录/注册：医生端偏深、患者偏亮（与应用内双端区分一致） */
+  --login-admin-accent: #1b5f8f;
+  --login-admin-accent-hover: #154d75;
+  --login-patient-accent: #1890ff;
+  --login-patient-accent-hover: #40a9ff;
+  --login-patient-tip-bg: #e6f4ff;
+  --login-patient-tip-border: #1890ff;
+}
+
+/*
+ * 医生端：整体加深（沉着、专业），与患者端亮蓝拉开层次
+ */
+.theme-admin {
+  --primary-color: #1b5f8f;
+  --primary-hover: #154d73;
+  --bg-color: #e7edf5;
+  --page-title-color: var(--primary-color);
+  --sidebar-bg: #132a42;
+  --sidebar-text: rgba(255, 255, 255, 0.92);
+  --sidebar-active-text: #8ec8ff;
+  --sidebar-hover-bg: rgba(255, 255, 255, 0.07);
+  --sidebar-active-bg: rgba(27, 95, 143, 0.38);
+  --header-border: rgba(27, 95, 143, 0.26);
+}
+
+/*
+ * 患者端：偏浅亮的天蓝（亲和），侧栏为中深蓝；与医生端加深色形成对比
+ */
+.theme-patient {
+  /* 康复训练等小控件：弱化刺眼的橙/绿告警色，改用与患者端一致的蓝灰系 */
+  --patient-chip-pending-bg: #e8f3ff;
+  --patient-chip-pending-text: #1d5996;
+  --patient-chip-done-bg: #e6f7f0;
+  --patient-chip-done-text: #237a57;
+  --patient-btn-soft-bg: #ffffff;
+  --patient-btn-soft-border: #91caff;
+  --patient-btn-soft-text: #096dd9;
+
+  --primary-color: #1890ff;
+  --primary-hover: #40a9ff;
+  --bg-color: #f5faff;
+  --page-title-color: #1890ff;
+  --sidebar-bg: #1e5582;
+  --sidebar-text: rgba(255, 255, 255, 0.93);
+  --sidebar-active-text: #bae0ff;
+  --sidebar-hover-bg: rgba(255, 255, 255, 0.09);
+  --sidebar-active-bg: rgba(24, 144, 255, 0.26);
+  --header-border: rgba(64, 169, 255, 0.32);
+  --patient-hero-from: #5eb2ff;
+  --patient-hero-via: #46a6ff;
+  --patient-hero-to: #1890ff;
+}
+
+/* 全局样式 */
+body {
+  font-family: 'Microsoft YaHei', 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
+  background-color: var(--bg-color);
+  color: var(--text-primary);
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+}
+
+/* 覆盖 Element UI 主色，让整体风格统一（医生端/医疗康复风格） */
+.el-button--primary {
+  background-color: var(--primary-color) !important;
+  border-color: var(--primary-color) !important;
+}
+.el-button--primary:hover,
+.el-button--primary:focus {
+  background-color: var(--primary-hover) !important;
+  border-color: var(--primary-hover) !important;
+}
+.el-button--success {
+  background-color: var(--success-color) !important;
+  border-color: var(--success-color) !important;
+}
+.el-button--success:hover,
+.el-button--success:focus {
+  background-color: var(--success-hover) !important;
+  border-color: var(--success-hover) !important;
+}
+
+/* 医生端风格卡片 */
+.medical-card {
+  background: var(--card-bg);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  margin-bottom: 0;
+}
+
+/* 医生端风格标题 */
+.medical-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--primary-color);
+  margin-bottom: 20px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--primary-color);
+}
+
+/* 医生端风格按钮 */
+.medical-btn-primary {
+  background-color: var(--primary-color);
+  border-color: var(--primary-color);
+}
+
+.medical-btn-primary:hover {
+  background-color: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+/* 状态标签样式 */
+.status-tag {
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+
+.status-active {
+  background-color: #e1f3ff;
+  color: var(--primary-color);
+}
+
+.status-inactive {
+  background-color: #f5f5f5;
+  color: var(--text-secondary);
+}
+
+/* 表格样式优化 */
+.el-table {
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.el-table th {
+  background-color: #f8f9fa;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* 表单样式优化 */
+.el-form-item__label {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* 医生端风格图标 */
+.medical-icon {
+  color: var(--primary-color);
+  margin-right: 8px;
+}
+
+/* ========== 布局壳：顶栏与侧栏（Layout.vue 根节点含 theme-admin / theme-patient） ========== */
+.layout-container .header {
+  border-bottom: 1px solid var(--header-border);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+.layout-container.theme-admin .sidebar,
+.layout-container.theme-patient .sidebar {
+  background-color: var(--sidebar-bg);
+}
+
+/* Element 侧栏菜单配色与悬停/选中态 */
+.layout-container.theme-admin .sidebar-menu.el-menu,
+.layout-container.theme-patient .sidebar-menu.el-menu {
+  background-color: var(--sidebar-bg) !important;
+}
+
+.layout-container.theme-admin .sidebar-menu .el-menu-item,
+.layout-container.theme-admin .sidebar-menu .el-submenu__title,
+.layout-container.theme-patient .sidebar-menu .el-menu-item,
+.layout-container.theme-patient .sidebar-menu .el-submenu__title {
+  color: var(--sidebar-text) !important;
+}
+
+.layout-container.theme-admin .sidebar-menu .el-menu-item:hover,
+.layout-container.theme-admin .sidebar-menu .el-submenu__title:hover,
+.layout-container.theme-patient .sidebar-menu .el-menu-item:hover,
+.layout-container.theme-patient .sidebar-menu .el-submenu__title:hover {
+  background-color: var(--sidebar-hover-bg) !important;
+}
+
+.layout-container.theme-admin .sidebar-menu .el-menu-item.is-active,
+.layout-container.theme-patient .sidebar-menu .el-menu-item.is-active {
+  color: var(--sidebar-active-text) !important;
+  background-color: var(--sidebar-active-bg) !important;
+}
+
+.layout-container.theme-admin .sidebar-menu .el-submenu.is-active > .el-submenu__title,
+.layout-container.theme-patient .sidebar-menu .el-submenu.is-active > .el-submenu__title {
+  color: var(--sidebar-active-text) !important;
+}
+
+.layout-container.theme-admin .sidebar-menu .el-menu--inline,
+.layout-container.theme-patient .sidebar-menu .el-menu--inline {
+  background-color: rgba(0, 0, 0, 0.14) !important;
+}
+
+/* ========== 登录 / 注册公共页：患者统一亮蓝，医生端统一深蓝（与应用内 tone 对齐） ========== */
+.theme-login-admin {
+  --primary-color: var(--login-admin-accent);
+  --primary-hover: var(--login-admin-accent-hover);
+}
+
+.theme-login-patient {
+  --primary-color: var(--login-patient-accent);
+  --primary-hover: var(--login-patient-accent-hover);
+}
+
+.theme-login-patient .login-box.patient-box {
+  border-top-color: var(--login-patient-accent);
+}
+
+.theme-login-patient .header-icon.patient-icon {
+  background: var(--login-patient-accent);
+  box-shadow: 0 4px 14px rgba(24, 144, 255, 0.38);
+}
+
+.theme-login-admin .login-box.admin-box {
+  border-top-color: var(--login-admin-accent);
+}
+
+.theme-login-admin .header-icon.admin-icon {
+  background: var(--login-admin-accent);
+  box-shadow: 0 4px 14px rgba(27, 95, 143, 0.4);
+}
+
+.theme-login-patient .login-tip.patient-tip {
+  background: var(--login-patient-tip-bg);
+  border-left-color: var(--login-patient-tip-border);
+}
+

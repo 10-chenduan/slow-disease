@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hospital.mapper.MedicationReminderInstanceMapper">
+
+    <!-- 查询“仍处于开放状态”且发送时间早于指定时刻的提醒实例，常用于催办补偿。 -->
+    <select id="selectOpenInstancesWithSentTimeBefore" resultType="com.hospital.domain.entity.MedicationReminderInstance">
+        SELECT * FROM medication_reminder_instance
+        WHERE remind_status = #{remindStatus} AND sent_time &lt;= #{sentTime}
+    </select>
+
+    <!-- 患者最近200条提醒，供患者端列表快速加载。 -->
+    <select id="selectTop200ByPatientIdOrderBySentTimeDesc" resultType="com.hospital.domain.entity.MedicationReminderInstance">
+        SELECT * FROM medication_reminder_instance
+        WHERE patient_id = #{patientId}
+        ORDER BY sent_time DESC
+        LIMIT 200
+    </select>
+
+    <!-- 全量按患者查询（通常用于后台导出/统计）。 -->
+    <select id="selectByPatientIdOrderBySentTimeDesc" resultType="com.hospital.domain.entity.MedicationReminderInstance">
+        SELECT * FROM medication_reminder_instance
+        WHERE patient_id = #{patientId}
+        ORDER BY sent_time DESC
+    </select>
+
+    <!-- 最近200条全局提醒（管理端首页/概览）。 -->
+    <select id="selectTop200ByOrderBySentTimeDesc" resultType="com.hospital.domain.entity.MedicationReminderInstance">
+        SELECT * FROM medication_reminder_instance
+        ORDER BY sent_time DESC
+        LIMIT 200
+    </select>
+
+    <!-- 最近3000条提醒（离线分析或批处理使用）。 -->
+    <select id="selectTop3000ByOrderBySentTimeDesc" resultType="com.hospital.domain.entity.MedicationReminderInstance">
+        SELECT * FROM medication_reminder_instance
+        ORDER BY sent_time DESC
+        LIMIT 3000
+    </select>
+
+    <!-- 同一周期 + 同一患者的提醒明细（用于判断是否已提醒过）。 -->
+    <select id="selectByCycleIdAndPatientId" resultType="com.hospital.domain.entity.MedicationReminderInstance">
+        SELECT * FROM medication_reminder_instance
+        WHERE cycle_id = #{cycleId} AND patient_id = #{patientId}
+    </select>
+
+    <select id="aggregateComplianceBuckets" resultType="com.hospital.domain.vo.report.MedicationComplianceAggRow">
+        SELECT
+            SUM(CASE WHEN i.remind_status = 2 THEN 1 ELSE 0 END) AS takenClosed,
+            SUM(CASE WHEN i.remind_status = 1 AND i.taken_result IS NULL THEN 1 ELSE 0 END) AS pendingNoFeedback,
+            SUM(CASE WHEN i.remind_status = 1 AND i.taken_result = 0 THEN 1 ELSE 0 END) AS reportedNotTaken,
+            SUM(CASE WHEN i.remind_status IS NOT NULL AND i.remind_status NOT IN (1, 2) THEN 1 ELSE 0 END) AS otherClosed
+        FROM medication_reminder_instance i
+        INNER JOIN medication_reminder_rule r ON i.rule_id = r.id
+        WHERE i.sent_time &gt;= #{startTime}
+          AND i.sent_time &lt;= #{endTime}
+          AND (#{doctorId} IS NULL OR r.doctor_id = #{doctorId})
+    </select>
+
+    <select id="aggregateMedicationCompletionBySentMonth" resultType="com.hospital.domain.vo.report.TaskMonthAggRow">
+        SELECT DATE_FORMAT(i.sent_time, '%Y-%m') AS yearMonth,
+               SUM(CASE WHEN i.remind_status = 2 THEN 1 ELSE 0 END) AS completed,
+               COUNT(*) AS total
+        FROM medication_reminder_instance i
+        INNER JOIN medication_reminder_rule r ON i.rule_id = r.id
+        WHERE i.sent_time &gt;= #{startTime}
+          AND i.sent_time &lt;= #{endTime}
+          AND (#{doctorId} IS NULL OR r.doctor_id = #{doctorId})
+          AND (#{diseaseTypeId} IS NULL OR EXISTS (
+              SELECT 1 FROM patient_record pr
+              WHERE pr.patient_id = i.patient_id
+                AND pr.disease_type_id = #{diseaseTypeId}
+          ))
+        GROUP BY DATE_FORMAT(i.sent_time, '%Y-%m')
+        ORDER BY yearMonth ASC
+    </select>
+
+    <!-- 医生端工作台：按规则归属医生统计“待回传/需关注”数量（remind_status in (1,3)）。 -->
+    <select id="countPendingOrOverdueByRuleDoctorId" resultType="long">
+        SELECT COUNT(*)
+        FROM medication_reminder_instance i
+        INNER JOIN medication_reminder_rule r ON i.rule_id = r.id
+        WHERE i.remind_status IN (1, 3)
+          AND r.doctor_id = #{doctorId}
+    </select>
+
+    <!-- 医生端回传列表：仅查询本人规则产生的实例（可选按 patient_id 过滤）。 -->
+    <select id="selectRecentInstancesForDoctor" resultType="com.hospital.domain.entity.MedicationReminderInstance">
+        SELECT i.*
+        FROM medication_reminder_instance i
+        INNER JOIN medication_reminder_rule r ON i.rule_id = r.id
+        WHERE r.doctor_id = #{doctorId}
+          <if test="patientId != null">
+            AND i.patient_id = #{patientId}
+          </if>
+        ORDER BY i.sent_time DESC
+        LIMIT #{limit}
+    </select>
+</mapper>

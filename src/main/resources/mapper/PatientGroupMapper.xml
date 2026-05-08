@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hospital.mapper.PatientGroupMapper">
+
+    <!--
+      关键词搜索分组：
+      - 匹配分组名称
+      - 仅返回启用分组（status=1）
+    -->
+    <select id="searchByKeyword" resultType="com.hospital.domain.entity.PatientGroup">
+        SELECT * FROM patient_group
+        WHERE group_name LIKE CONCAT('%', #{keyword}, '%') AND status = 1
+    </select>
+</mapper>

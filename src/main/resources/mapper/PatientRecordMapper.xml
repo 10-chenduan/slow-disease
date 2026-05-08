@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hospital.mapper.PatientRecordMapper">
+
+    <!-- 档案聚合映射：档案本体 + 患者 + 病种 + 责任医生。 -->
+    <resultMap id="PatientRecordWithRelations" type="com.hospital.domain.entity.PatientRecord">
+        <id column="pr_id" property="id"/>
+        <result column="patient_id" property="patientId"/>
+        <result column="disease_type_id" property="diseaseTypeId"/>
+        <result column="doctor_id" property="doctorId"/>
+        <result column="diagnosis_date" property="diagnosisDate"/>
+        <result column="condition_description" property="conditionDescription"/>
+        <result column="initial_symptoms" property="initialSymptoms"/>
+        <result column="family_history" property="familyHistory"/>
+        <result column="allergy_history" property="allergyHistory"/>
+        <result column="record_status" property="recordStatus"/>
+        <result column="next_follow_up_date" property="nextFollowUpDate"/>
+        <result column="follow_up_frequency" property="followUpFrequency"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="remark" property="remark"/>
+        <association property="patient" javaType="com.hospital.domain.entity.Patient">
+            <id column="p_id" property="id"/>
+            <result column="patient_no" property="patientNo"/>
+            <result column="p_name" property="name"/>
+            <result column="gender" property="gender"/>
+            <result column="phone" property="phone"/>
+        </association>
+        <association property="diseaseType" javaType="com.hospital.domain.entity.DiseaseType">
+            <id column="dt_id" property="id"/>
+            <result column="disease_code" property="diseaseCode"/>
+            <result column="disease_name" property="diseaseName"/>
+            <result column="category" property="category"/>
+        </association>
+        <association property="doctor" javaType="com.hospital.domain.entity.Doctor">
+            <id column="doc_id" property="id"/>
+            <result column="doctor_no" property="doctorNo"/>
+            <result column="doc_name" property="name"/>
+            <result column="department" property="department"/>
+        </association>
+    </resultMap>
+
+    <!-- 统一 JOIN 片段：保证各查询关联关系一致。 -->
+    <sql id="JoinFrom">
+        FROM patient_record pr
+        LEFT JOIN patient p ON pr.patient_id = p.id
+        LEFT JOIN disease_type dt ON pr.disease_type_id = dt.id
+        LEFT JOIN doctor d ON pr.doctor_id = d.id
+    </sql>
+
+    <!-- 统一 SELECT 列片段：避免字段别名在不同 SQL 中不一致。 -->
+    <sql id="SelectCols">
+        pr.id AS pr_id, pr.patient_id, pr.disease_type_id, pr.doctor_id, pr.diagnosis_date,
+        pr.condition_description, pr.initial_symptoms, pr.family_history, pr.allergy_history,
+        pr.record_status, pr.next_follow_up_date, pr.follow_up_frequency, pr.create_time, pr.update_time, pr.remark,
+        p.id AS p_id, p.patient_no, p.name AS p_name, p.gender, p.phone,
+        dt.id AS dt_id, dt.disease_code, dt.disease_name, dt.category,
+        d.id AS doc_id, d.doctor_no, d.name AS doc_name, d.department
+    </sql>
+
+    <select id="selectListWithRelationsByPatientId" resultMap="PatientRecordWithRelations">
+        SELECT DISTINCT <include refid="SelectCols"/>
+        <include refid="JoinFrom"/>
+        WHERE pr.patient_id = #{patientId}
+        ORDER BY pr.create_time DESC
+    </select>
+
+    <select id="selectByIdWithRelations" resultMap="PatientRecordWithRelations">
+        SELECT <include refid="SelectCols"/>
+        <include refid="JoinFrom"/>
+        WHERE pr.id = #{id}
+    </select>
+
+    <!-- 查询“近期需要随访”的活跃档案。 -->
+    <select id="selectNeedFollowUp" resultMap="PatientRecordWithRelations">
+        SELECT <include refid="SelectCols"/>
+        <include refid="JoinFrom"/>
+        WHERE pr.next_follow_up_date IS NOT NULL AND pr.record_status = 1
+          AND pr.next_follow_up_date &lt;= #{endDate}
+        ORDER BY pr.next_follow_up_date ASC
+    </select>
+
+    <select id="selectPageWithRelations" resultMap="PatientRecordWithRelations">
+        SELECT DISTINCT <include refid="SelectCols"/>
+        <include refid="JoinFrom"/>
+        WHERE
+        (#{patientId} IS NULL OR pr.patient_id = #{patientId})
+        AND (#{doctorId} IS NULL OR pr.doctor_id = #{doctorId})
+        AND (#{diseaseTypeId} IS NULL OR pr.disease_type_id = #{diseaseTypeId})
+        AND (#{recordStatus} IS NULL OR pr.record_status = #{recordStatus})
+        ORDER BY pr.create_time DESC
+    </select>
+
+    <select id="countRecordsGroupedByDisease" resultType="com.hospital.domain.vo.report.DiseaseRecordCountRow">
+        SELECT dt.disease_name AS diseaseName,
+               COALESCE(NULLIF(TRIM(dt.category), ''), '未分类') AS category,
+               COUNT(pr.id) AS recordCount
+        FROM patient_record pr
+        INNER JOIN disease_type dt ON pr.disease_type_id = dt.id
+        WHERE (#{doctorId} IS NULL OR pr.doctor_id = #{doctorId})
+        GROUP BY dt.id, dt.disease_name, dt.category
+        ORDER BY recordCount DESC
+    </select>
+
+    <select id="countDistinctPatients" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT pr.patient_id)
+        FROM patient_record pr
+        WHERE (#{doctorId} IS NULL OR pr.doctor_id = #{doctorId})
+    </select>
+
+    <select id="countRecordsMissingDisease" resultType="java.lang.Long">
+        SELECT COUNT(pr.id)
+        FROM patient_record pr
+        WHERE pr.disease_type_id IS NULL
+          AND (#{doctorId} IS NULL OR pr.doctor_id = #{doctorId})
+    </select>
+</mapper>

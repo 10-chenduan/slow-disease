@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hospital.mapper.HealthIndicatorMapper">
+
+    <!--
+      查询某患者档案下指定指标类型的最近记录：
+      通过 follow_up_record 反查 patient_record，支持“按档案维度看指标趋势”。
+    -->
+    <select id="selectLatestByPatientRecordAndType" resultType="com.hospital.domain.entity.HealthIndicator">
+        SELECT hi.*
+        FROM health_indicator hi
+        INNER JOIN follow_up_record fur ON hi.follow_up_record_id = fur.id
+        WHERE fur.patient_record_id = #{patientRecordId}
+          AND hi.indicator_type = #{indicatorType}
+        ORDER BY hi.record_date DESC
+    </select>
+</mapper>

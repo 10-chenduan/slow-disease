@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hospital.mapper.FollowUpRecordMapper">
+
+    <!-- 随访记录关联映射：记录本体 + 患者档案 + 患者 + 病种 + 医生。 -->
+    <resultMap id="FollowUpRecordWithRelations" type="com.hospital.domain.entity.FollowUpRecord">
+        <id column="fur_id" property="id"/>
+        <result column="patient_record_id" property="patientRecordId"/>
+        <result column="follow_up_date" property="followUpDate"/>
+        <result column="follow_up_method" property="followUpMethod"/>
+        <result column="doctor_id" property="doctorId"/>
+        <result column="chief_complaint" property="chiefComplaint"/>
+        <result column="present_illness" property="presentIllness"/>
+        <result column="physical_examination" property="physicalExamination"/>
+        <result column="auxiliary_examination" property="auxiliaryExamination"/>
+        <result column="diagnosis" property="diagnosis"/>
+        <result column="treatment_plan" property="treatmentPlan"/>
+        <result column="medical_advice" property="medicalAdvice"/>
+        <result column="lifestyle_guidance" property="lifestyleGuidance"/>
+        <result column="next_follow_up_date" property="nextFollowUpDate"/>
+        <result column="follow_up_result" property="followUpResult"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="remark" property="remark"/>
+        <association property="patientRecord" javaType="com.hospital.domain.entity.PatientRecord">
+            <id column="pr_id" property="id"/>
+            <association property="patient" javaType="com.hospital.domain.entity.Patient">
+                <id column="p_id" property="id"/>
+                <result column="p_name" property="name"/>
+            </association>
+            <association property="diseaseType" javaType="com.hospital.domain.entity.DiseaseType">
+                <id column="dt_id" property="id"/>
+                <result column="disease_name" property="diseaseName"/>
+            </association>
+        </association>
+        <association property="doctor" javaType="com.hospital.domain.entity.Doctor">
+            <id column="doc_id" property="id"/>
+            <result column="doc_name" property="name"/>
+        </association>
+    </resultMap>
+
+    <!-- 公共列片段，确保多个查询字段口径一致。 -->
+    <sql id="FurCols">
+        fur.id AS fur_id, fur.patient_record_id, fur.follow_up_date, fur.follow_up_method, fur.doctor_id,
+        fur.chief_complaint, fur.present_illness, fur.physical_examination, fur.auxiliary_examination,
+        fur.diagnosis, fur.treatment_plan, fur.medical_advice, fur.lifestyle_guidance, fur.next_follow_up_date,
+        fur.follow_up_result, fur.create_time, fur.update_time, fur.remark,
+        pr.id AS pr_id,
+        p.id AS p_id, p.name AS p_name,
+        dt.id AS dt_id, dt.disease_name,
+        d.id AS doc_id, d.name AS doc_name
+    </sql>
+
+    <!-- 按患者档案查询随访记录，时间倒序。 -->
+    <select id="selectListWithRelationsByPatientRecordId" resultMap="FollowUpRecordWithRelations">
+        SELECT <include refid="FurCols"/>
+        FROM follow_up_record fur
+        LEFT JOIN patient_record pr ON fur.patient_record_id = pr.id
+        LEFT JOIN patient p ON pr.patient_id = p.id
+        LEFT JOIN disease_type dt ON pr.disease_type_id = dt.id
+        LEFT JOIN doctor d ON fur.doctor_id = d.id
+        WHERE fur.patient_record_id = #{patientRecordId}
+        ORDER BY fur.follow_up_date DESC
+    </select>
+
+    <select id="selectByIdWithRelations" resultMap="FollowUpRecordWithRelations">
+        SELECT <include refid="FurCols"/>
+        FROM follow_up_record fur
+        LEFT JOIN patient_record pr ON fur.patient_record_id = pr.id
+        LEFT JOIN patient p ON pr.patient_id = p.id
+        LEFT JOIN disease_type dt ON pr.disease_type_id = dt.id
+        LEFT JOIN doctor d ON fur.doctor_id = d.id
+        WHERE fur.id = #{id}
+    </select>
+
+    <!-- 条件分页：支持按档案、医生、日期范围筛选。 -->
+    <select id="selectPageWithRelations" resultMap="FollowUpRecordWithRelations">
+        SELECT DISTINCT <include refid="FurCols"/>
+        FROM follow_up_record fur
+        LEFT JOIN patient_record pr ON fur.patient_record_id = pr.id
+        LEFT JOIN patient p ON pr.patient_id = p.id
+        LEFT JOIN disease_type dt ON pr.disease_type_id = dt.id
+        LEFT JOIN doctor d ON fur.doctor_id = d.id
+        WHERE
+        (#{patientRecordId} IS NULL OR fur.patient_record_id = #{patientRecordId})
+        AND (#{doctorId} IS NULL OR fur.doctor_id = #{doctorId})
+        AND (#{startDate} IS NULL OR fur.follow_up_date &gt;= #{startDate})
+        AND (#{endDate} IS NULL OR fur.follow_up_date &lt;= #{endDate})
+        ORDER BY fur.follow_up_date DESC
+    </select>
+
+    <select id="countByFollowUpMonth" resultType="com.hospital.domain.vo.report.FollowUpMonthlyCountRow">
+        SELECT DATE_FORMAT(fur.follow_up_date, '%Y-%m') AS yearMonth,
+               COUNT(fur.id) AS cnt
+        FROM follow_up_record fur
+        WHERE fur.follow_up_date &gt;= #{startDate}
+          AND fur.follow_up_date &lt;= #{endDate}
+          AND (#{doctorId} IS NULL OR fur.doctor_id = #{doctorId})
+          AND (#{diseaseTypeId} IS NULL OR EXISTS (
+              SELECT 1 FROM patient_record pr
+              WHERE pr.id = fur.patient_record_id
+                AND pr.disease_type_id = #{diseaseTypeId}
+          ))
+        GROUP BY DATE_FORMAT(fur.follow_up_date, '%Y-%m')
+        ORDER BY yearMonth ASC
+    </select>
+</mapper>

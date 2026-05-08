@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hospital.mapper.FollowUpPlanMapper">
+
+    <!--
+      关联映射：随访计划 + 档案 + 患者 + 病种 + 医生。
+      用于列表页一次性回填展示字段，避免 N+1 查询。
+    -->
+    <resultMap id="FollowUpPlanWithRelations" type="com.hospital.domain.entity.FollowUpPlan">
+        <id column="fp_id" property="id"/>
+        <result column="patient_record_id" property="patientRecordId"/>
+        <result column="plan_name" property="planName"/>
+        <result column="plan_type" property="planType"/>
+        <result column="start_date" property="startDate"/>
+        <result column="end_date" property="endDate"/>
+        <result column="frequency" property="frequency"/>
+        <result column="cron_expression" property="cronExpression"/>
+        <result column="next_follow_up_date" property="nextFollowUpDate"/>
+        <result column="doctor_id" property="doctorId"/>
+        <result column="plan_status" property="planStatus"/>
+        <result column="auto_generate_task" property="autoGenerateTask"/>
+        <result column="fp_description" property="description"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+        <association property="patientRecord" javaType="com.hospital.domain.entity.PatientRecord">
+            <id column="pr_id" property="id"/>
+            <result column="pr_patient_id" property="patientId"/>
+            <association property="patient" javaType="com.hospital.domain.entity.Patient">
+                <id column="pat_id" property="id"/>
+                <result column="pat_name" property="name"/>
+            </association>
+            <association property="diseaseType" javaType="com.hospital.domain.entity.DiseaseType">
+                <id column="dt_id" property="id"/>
+                <result column="dt_name" property="diseaseName"/>
+            </association>
+        </association>
+        <association property="doctor" javaType="com.hospital.domain.entity.Doctor">
+            <id column="doc_id" property="id"/>
+            <result column="doc_name" property="name"/>
+            <result column="doc_dept" property="department"/>
+        </association>
+    </resultMap>
+
+    <!--
+      条件分页查询：
+      - 所有条件均为可空（传 null 即不生效）
+      - 默认按创建时间倒序，优先展示最新配置计划
+    -->
+    <select id="selectPageWithRelations" resultMap="FollowUpPlanWithRelations">
+        SELECT fp.id AS fp_id, fp.patient_record_id, fp.plan_name, fp.plan_type, fp.start_date, fp.end_date,
+        fp.frequency, fp.cron_expression, fp.next_follow_up_date, fp.doctor_id, fp.plan_status, fp.auto_generate_task,
+        fp.description AS fp_description, fp.create_time, fp.update_time,
+        pr.id AS pr_id, pr.patient_id AS pr_patient_id,
+        pat.id AS pat_id, pat.name AS pat_name,
+        dt.id AS dt_id, dt.disease_name AS dt_name,
+        d.id AS doc_id, d.name AS doc_name, d.department AS doc_dept
+        FROM follow_up_plan fp
+        LEFT JOIN patient_record pr ON fp.patient_record_id = pr.id
+        LEFT JOIN patient pat ON pr.patient_id = pat.id
+        LEFT JOIN disease_type dt ON pr.disease_type_id = dt.id
+        LEFT JOIN doctor d ON fp.doctor_id = d.id
+        WHERE
+        (#{patientRecordId} IS NULL OR fp.patient_record_id = #{patientRecordId})
+        AND (#{doctorId} IS NULL OR fp.doctor_id = #{doctorId})
+        AND (#{planStatus} IS NULL OR fp.plan_status = #{planStatus})
+        AND (#{planType} IS NULL OR fp.plan_type = #{planType})
+        ORDER BY fp.create_time DESC
+    </select>
+</mapper>
