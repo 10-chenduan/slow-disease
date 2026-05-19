@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hospital.domain.entity.FollowUpTask;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.HashMap;
@@ -15,6 +16,8 @@ import java.util.Map;
 public final class RehabTrainingEvaluationHelper {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final LocalTime REHAB_UPLOAD_START_TIME = LocalTime.of(8, 0);
+    private static final LocalTime REHAB_UPLOAD_END_TIME = LocalTime.of(20, 0);
 
     private RehabTrainingEvaluationHelper() {
     }
@@ -39,14 +42,34 @@ public final class RehabTrainingEvaluationHelper {
     }
 
     /**
-     * 结果上传截止时间：任务日 0 点起 12 小时内须完成上传；无任务日时退回为创建时间 +12 小时。
+     * 康复训练照片上传开始时间：任务日当日 08:00。
+     */
+    public static LocalDateTime computeRehabPhotoUploadStartForDate(LocalDate taskDate) {
+        if (taskDate == null) {
+            return null;
+        }
+        return LocalDateTime.of(taskDate, REHAB_UPLOAD_START_TIME);
+    }
+
+    /**
+     * 康复训练照片上传截止：任务日当日 20:00。
+     */
+    public static LocalDateTime computeRehabPhotoDeadlineForDate(LocalDate taskDate) {
+        if (taskDate == null) {
+            return null;
+        }
+        return LocalDateTime.of(taskDate, REHAB_UPLOAD_END_TIME);
+    }
+
+    /**
+     * 结果上传截止时间：有任务日则按 {@link #computeRehabPhotoDeadlineForDate}；否则为创建时间 +12 小时。
      */
     public static LocalDateTime computeUploadDeadline(FollowUpTask task) {
         if (task == null) {
             return null;
         }
         if (task.getTaskDate() != null) {
-            return LocalDateTime.of(task.getTaskDate(), LocalTime.MIDNIGHT).plusHours(12);
+            return computeRehabPhotoDeadlineForDate(task.getTaskDate());
         }
         if (task.getCreateTime() != null) {
             return task.getCreateTime().plusHours(12);
@@ -55,7 +78,22 @@ public final class RehabTrainingEvaluationHelper {
     }
 
     /**
-     * 未上传照片且已超过截止时间，或任务已被标记为逾期（未闭环）。
+     * 是否在康复训练照片可上传时间窗（任务日 08:00-20:00，含边界）内。
+     */
+    public static boolean isWithinUploadWindow(FollowUpTask task, LocalDateTime now) {
+        if (task == null || task.getTaskDate() == null || now == null) {
+            return false;
+        }
+        LocalDateTime start = computeRehabPhotoUploadStartForDate(task.getTaskDate());
+        LocalDateTime deadline = computeRehabPhotoDeadlineForDate(task.getTaskDate());
+        if (start == null || deadline == null) {
+            return false;
+        }
+        return !now.isBefore(start) && !now.isAfter(deadline);
+    }
+
+    /**
+     * 未上传照片且已超过截止时间（仅按时间窗判定是否锁定）。
      */
     public static boolean isUploadLocked(FollowUpTask task, LocalDateTime now) {
         if (task == null || task.getTaskType() == null || task.getTaskType() != 3) {
@@ -65,9 +103,6 @@ public final class RehabTrainingEvaluationHelper {
             return false;
         }
         if (task.getTaskStatus() != null && task.getTaskStatus() == 4) {
-            return true;
-        }
-        if (task.getTaskStatus() != null && task.getTaskStatus() == 5) {
             return true;
         }
         LocalDateTime deadline = computeUploadDeadline(task);

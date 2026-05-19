@@ -14,4 +14,7 @@ public interface PatientRehabTrainingTaskService {
     List<RehabTrainingTaskDTO> findOpenTasks(Long patientId);
     List<RehabTrainingTaskDTO> findRecentTasks(Long patientId, Integer limit);
     RehabTrainingUploadVO uploadPhoto(Long taskId, Long patientId, MultipartFile photo);
+
+    /** 任务日 08:00–20:00 内撤销已上传的训练照片，便于患者更换照片。 */
+    void revokePhoto(Long taskId, Long patientId);
 }

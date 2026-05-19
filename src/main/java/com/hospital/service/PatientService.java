@@ -49,7 +49,7 @@ public class PatientService {
         BeanUtils.copyProperties(patientDTO, patient);
         // 年龄为冗余字段：保存时按出生日期回填，便于列表检索与展示。
         if (patient.getBirthDate() != null) {
-            patient.setAge(java.time.LocalDate.now().getYear() - patient.getBirthDate().getYear());
+            patient.setAge(calcAge(patient.getBirthDate()));
         }
         patient = patientRepository.save(patient);
         
@@ -116,7 +116,7 @@ public class PatientService {
             patient.setStatus(patientDTO.getStatus());
         }
         if (patient.getBirthDate() != null) {
-            patient.setAge(java.time.LocalDate.now().getYear() - patient.getBirthDate().getYear());
+            patient.setAge(calcAge(patient.getBirthDate()));
         }
         patient = patientRepository.save(patient);
         
@@ -178,6 +178,17 @@ public class PatientService {
         PatientDTO result = new PatientDTO();
         BeanUtils.copyProperties(patient, result);
         return result;
+    }
+
+    private int calcAge(java.time.LocalDate birthDate) {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        int age = today.getYear() - birthDate.getYear();
+        if (today.getMonthValue() < birthDate.getMonthValue()
+                || (today.getMonthValue() == birthDate.getMonthValue()
+                    && today.getDayOfMonth() < birthDate.getDayOfMonth())) {
+            age--;
+        }
+        return age;
     }
 }
 

@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -108,35 +109,54 @@ public class HealthRiskAssessmentService {
     /**
      * 自动评估患者健康风险
      * 这是"监测-评估-预警-随访"闭环的核心方法
-     * 依据《中国高血压防治指南》等医学标准进行风险评估
+     * 基于患者最近一次提交的健康数据实时评估风险
      */
     public HealthRiskAssessment autoAssess(Long patientId, Long patientRecordId) {
-        // 1. 监测：获取最近30天的健康数据
-        java.time.LocalDateTime startTime = java.time.LocalDateTime.now().minusDays(30);
-        List<HealthData> recentData = healthDataRepository.findByPatientIdOrderByMeasureTimeDesc(patientId);
-        // 过滤最近30天的数据
-        recentData = recentData.stream()
-                .filter(data -> data.getMeasureTime().isAfter(startTime))
+        // 1. 监测：按六个监测指标分别取最近一次数据，保证实时性
+        List<HealthData> allData = healthDataRepository.findByPatientIdOrderByMeasureTimeDesc(patientId);
+        allData = allData.stream()
+                .filter(d -> d.getMeasureTime() != null)
                 .toList();
-        
-        // 2. 评估：分析各项指标
-        Integer bloodPressureRisk = assessBloodPressureRisk(recentData);
-        Integer bloodSugarRisk = assessBloodSugarRisk(recentData);
-        Integer weightRisk = assessWeightRisk(recentData);
-        Integer medicationComplianceRisk = assessMedicationCompliance(patientId);
-        
-        // 3. 计算总体风险
+        if (allData.isEmpty()) {
+            throw new RuntimeException("暂无健康数据，无法自动评估");
+        }
+
+        Map<Integer, HealthData> latestByType = pickLatestByType(allData);
+        Integer systolicRisk = normalizeRiskLevel(latestByType.get(1));
+        Integer diastolicRisk = normalizeRiskLevel(latestByType.get(2));
+        Integer fastingRisk = normalizeRiskLevel(latestByType.get(3));
+        Integer postprandialRisk = normalizeRiskLevel(latestByType.get(4));
+        Integer heartRateRisk = normalizeRiskLevel(latestByType.get(6));
+        Integer weightRisk = normalizeRiskLevel(latestByType.get(5));
+
+        // 2. 评估：按六项最新数据合并维度风险
+        Integer bloodPressureRisk = Math.max(systolicRisk, diastolicRisk);
+        Integer bloodSugarRisk = Math.max(fastingRisk, postprandialRisk);
+        Integer medicationComplianceRisk = null;
+
         List<Integer> riskLevels = new ArrayList<>();
-        if (bloodPressureRisk != null) riskLevels.add(bloodPressureRisk);
-        if (bloodSugarRisk != null) riskLevels.add(bloodSugarRisk);
-        if (weightRisk != null) riskLevels.add(weightRisk);
-        if (medicationComplianceRisk != null) riskLevels.add(medicationComplianceRisk);
-        
+        riskLevels.add(bloodPressureRisk);
+        riskLevels.add(bloodSugarRisk);
+        riskLevels.add(weightRisk);
+        riskLevels.add(heartRateRisk);
+
+        // 3. 计算总体风险（基于六项指标最近一次记录）
         BigDecimal riskScore = HealthAssessmentUtil.calculateOverallRiskScore(riskLevels);
         Integer overallRiskLevel = HealthAssessmentUtil.determineOverallRiskLevel(riskScore);
+        boolean hasHighRiskIndicator = riskLevels.stream().anyMatch(r -> r != null && r >= 3);
+        boolean hasCriticalRiskIndicator = riskLevels.stream().anyMatch(r -> r != null && r >= 4);
+        // 仅当六项指标中确有高风险因素时，才允许总体等级进入高/极高
+        if (!hasHighRiskIndicator && overallRiskLevel >= 3) {
+            overallRiskLevel = 2;
+        }
+        if (!hasCriticalRiskIndicator && overallRiskLevel >= 4) {
+            overallRiskLevel = 3;
+        }
         
-        // 4. 生成评估结果
-        HealthRiskAssessment assessment = new HealthRiskAssessment();
+        // 4. 生成评估结果（实时口径：覆盖该患者最近一条评估，避免列表出现历史重复）
+        HealthRiskAssessment assessment = assessmentRepository.findLatestByPatientId(patientId).stream()
+                .findFirst()
+                .orElseGet(HealthRiskAssessment::new);
         assessment.setPatientId(patientId);
         assessment.setPatientRecordId(patientRecordId);
         assessment.setAssessmentDate(LocalDate.now());
@@ -149,9 +169,10 @@ public class HealthRiskAssessmentService {
         assessment.setMedicationComplianceRisk(medicationComplianceRisk);
         
         // 生成主要风险因素和建议措施
-        String mainRiskFactors = generateMainRiskFactors(bloodPressureRisk, bloodSugarRisk, 
-                                                          weightRisk, medicationComplianceRisk);
-        String recommendations = generateRecommendations(overallRiskLevel, mainRiskFactors);
+        String mainRiskFactors = generateMainRiskFactorsFromLatestSixMetrics(
+                systolicRisk, diastolicRisk, fastingRisk, postprandialRisk, heartRateRisk, weightRisk);
+        LocalDateTime latestMeasureTime = allData.get(0).getMeasureTime();
+        String recommendations = generateRecommendationsByLatest(overallRiskLevel, mainRiskFactors, latestMeasureTime);
         
         assessment.setMainRiskFactors(mainRiskFactors);
         assessment.setAssessmentResult(generateAssessmentResult(overallRiskLevel, riskScore));
@@ -165,7 +186,121 @@ public class HealthRiskAssessmentService {
         
         return assessmentRepository.save(assessment);
     }
-    
+
+    /**
+     * 管理端列表口径：同一患者仅展示最新一条评估，避免历史记录重复干扰实时判断。
+     */
+    private List<HealthRiskAssessment> dedupeLatestByPatient(List<HealthRiskAssessment> all) {
+        if (all == null || all.isEmpty()) {
+            return new ArrayList<>();
+        }
+        Map<Long, HealthRiskAssessment> latestMap = new HashMap<>();
+        for (HealthRiskAssessment a : all) {
+            if (a == null || a.getPatientId() == null) continue;
+            HealthRiskAssessment old = latestMap.get(a.getPatientId());
+            if (old == null || isAssessmentNewer(a, old)) {
+                latestMap.put(a.getPatientId(), a);
+            }
+        }
+        List<HealthRiskAssessment> latestList = new ArrayList<>(latestMap.values());
+        latestList.sort((a1, a2) -> {
+            LocalDate d1 = a1.getAssessmentDate();
+            LocalDate d2 = a2.getAssessmentDate();
+            if (d1 == null && d2 == null) return compareByIdDesc(a1, a2);
+            if (d1 == null) return 1;
+            if (d2 == null) return -1;
+            int cmp = d2.compareTo(d1);
+            return cmp != 0 ? cmp : compareByIdDesc(a1, a2);
+        });
+        return latestList;
+    }
+
+    private boolean isAssessmentNewer(HealthRiskAssessment a, HealthRiskAssessment b) {
+        if (a == null) return false;
+        if (b == null) return true;
+        LocalDate ad = a.getAssessmentDate();
+        LocalDate bd = b.getAssessmentDate();
+        if (ad == null && bd == null) {
+            return compareByIdDesc(a, b) < 0;
+        }
+        if (ad == null) return false;
+        if (bd == null) return true;
+        if (!ad.equals(bd)) {
+            return ad.isAfter(bd);
+        }
+        return compareByIdDesc(a, b) < 0;
+    }
+
+    private int compareByIdDesc(HealthRiskAssessment a1, HealthRiskAssessment a2) {
+        Long i1 = a1 == null ? null : a1.getId();
+        Long i2 = a2 == null ? null : a2.getId();
+        if (i1 == null && i2 == null) return 0;
+        if (i1 == null) return 1;
+        if (i2 == null) return -1;
+        return i2.compareTo(i1);
+    }
+
+    private Integer normalizeRiskLevel(HealthData data) {
+        if (data == null) return 1;
+        Integer risk = data.getRiskLevel();
+        if (risk != null && risk >= 1 && risk <= 4) {
+            return risk;
+        }
+        Integer isNormal = data.getIsNormal();
+        if (isNormal == null || isNormal == 1) return 1;
+        if (isNormal == 2 || isNormal == 3) return 2;
+        return 3;
+    }
+
+    private Map<Integer, HealthData> pickLatestByType(List<HealthData> allData) {
+        Map<Integer, HealthData> latestByType = new HashMap<>();
+        for (HealthData data : allData) {
+            if (data == null || data.getDataType() == null) continue;
+            if (!latestByType.containsKey(data.getDataType())) {
+                latestByType.put(data.getDataType(), data);
+            }
+        }
+        return latestByType;
+    }
+
+    private String generateMainRiskFactorsFromLatestSixMetrics(Integer systolicRisk,
+                                                               Integer diastolicRisk,
+                                                               Integer fastingRisk,
+                                                               Integer postprandialRisk,
+                                                               Integer heartRateRisk,
+                                                               Integer weightRisk) {
+        List<String> riskyIndicators = new ArrayList<>();
+        // 风险因素仅展示“导致高风险”的指标（等级>=3）
+        if (systolicRisk != null && systolicRisk >= 3) riskyIndicators.add("收缩压");
+        if (diastolicRisk != null && diastolicRisk >= 3) riskyIndicators.add("舒张压");
+        if (fastingRisk != null && fastingRisk >= 3) riskyIndicators.add("空腹血糖");
+        if (postprandialRisk != null && postprandialRisk >= 3) riskyIndicators.add("餐后血糖");
+        if (heartRateRisk != null && heartRateRisk >= 3) riskyIndicators.add("心率");
+        if (weightRisk != null && weightRisk >= 3) riskyIndicators.add("体重");
+        if (riskyIndicators.isEmpty()) {
+            return "最近一次六项监测指标未发现高风险触发项";
+        }
+        return "导致高风险的指标：" + String.join("、", riskyIndicators);
+    }
+
+    private String generateRecommendationsByLatest(Integer overallRiskLevel, String mainRiskFactors, LocalDateTime measureTime) {
+        StringBuilder recommendations = new StringBuilder();
+        if (overallRiskLevel >= 4) {
+            recommendations.append("【紧急建议】最近一次上报提示极高风险，建议立即就医。");
+        } else if (overallRiskLevel >= 3) {
+            recommendations.append("【重要建议】最近一次上报提示高风险，建议24小时内复测并联系医生。");
+        } else if (overallRiskLevel >= 2) {
+            recommendations.append("【一般建议】最近一次上报提示中风险，建议加强当天监测并按时用药。");
+        } else {
+            recommendations.append("【良好状态】最近一次上报风险较低，继续保持规律监测。");
+        }
+        if (measureTime != null) {
+            recommendations.append("\n最近上报时间：").append(measureTime);
+        }
+        recommendations.append("\n主要关注：").append(mainRiskFactors);
+        return recommendations.toString();
+    }
+
     /**
      * 评估血压风险
      */
@@ -314,7 +449,7 @@ public class HealthRiskAssessmentService {
     @Transactional(readOnly = true)
     public List<HealthRiskAssessment> findHighRiskPatients(int days) {
         LocalDate startDate = LocalDate.now().minusDays(days);
-        List<HealthRiskAssessment> list = assessmentRepository.findHighRiskPatients(startDate);
+        List<HealthRiskAssessment> list = dedupeLatestByPatient(assessmentRepository.findHighRiskPatients(startDate));
         fillRelations(list);
         return list;
     }
@@ -385,7 +520,7 @@ public class HealthRiskAssessmentService {
         org.springframework.data.domain.Pageable pageable = 
                 org.springframework.data.domain.PageRequest.of(page - 1, size);
         
-        List<HealthRiskAssessment> all = assessmentRepository.findAll();
+        List<HealthRiskAssessment> all = dedupeLatestByPatient(assessmentRepository.findAll());
         fillRelations(all);
         
         // 按患者姓名筛选

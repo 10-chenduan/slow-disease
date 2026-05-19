@@ -1,5 +1,6 @@
 package com.hospital.service;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.hospital.domain.entity.HealthData;
 import com.hospital.domain.entity.Patient;
 import com.hospital.mapper.HealthDataMapper;
@@ -11,7 +12,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -197,13 +200,14 @@ public class HealthDataService {
     @Transactional(readOnly = true)
     public Object getStatistics(Long patientId, Integer dataType, 
                                 java.time.LocalDate startDate, java.time.LocalDate endDate) {
-        List<HealthData> allData = healthDataRepository.findAll();
-        List<HealthData> filtered = allData.stream()
-                .filter(d -> patientId == null || d.getPatientId().equals(patientId))
-                .filter(d -> dataType == null || d.getDataType().equals(dataType))
-                .filter(d -> startDate == null || !d.getMeasureTime().toLocalDate().isBefore(startDate))
-                .filter(d -> endDate == null || !d.getMeasureTime().toLocalDate().isAfter(endDate))
-                .toList();
+        List<HealthData> filtered = healthDataRepository.selectList(
+                Wrappers.<HealthData>lambdaQuery()
+                        .eq(patientId != null, HealthData::getPatientId, patientId)
+                        .eq(dataType != null, HealthData::getDataType, dataType)
+                        .ge(startDate != null, HealthData::getMeasureTime,
+                                startDate != null ? startDate.atStartOfDay() : null)
+                        .le(endDate != null, HealthData::getMeasureTime,
+                                endDate != null ? LocalDateTime.of(endDate, LocalTime.MAX) : null));
         
         java.util.Map<String, Object> stats = new java.util.HashMap<>();
         stats.put("total", filtered.size());
@@ -387,58 +391,28 @@ public class HealthDataService {
      */
     @Transactional(readOnly = true)
     public org.springframework.data.domain.Page<HealthData> findPage(
-            Long patientId, Integer dataType, 
-            java.time.LocalDate startDate, java.time.LocalDate endDate,
+            Long patientId, Integer dataType,
+            LocalDate startDate, LocalDate endDate,
             Integer page, Integer size) {
-        org.springframework.data.domain.Pageable pageable = 
+        org.springframework.data.domain.Pageable pageable =
                 org.springframework.data.domain.PageRequest.of(page - 1, size);
-        
-        // 由于Repository没有分页查询方法，这里使用内存分页
-        List<HealthData> allData = healthDataRepository.findAll();
-        
-        // 过滤条件
-        if (patientId != null) {
-            allData = allData.stream()
-                    .filter(d -> d.getPatientId() != null && d.getPatientId().equals(patientId))
-                    .toList();
-        }
-        if (dataType != null) {
-            allData = allData.stream()
-                    .filter(d -> d.getDataType() != null && d.getDataType().equals(dataType))
-                    .toList();
-        }
-        if (startDate != null) {
-            allData = allData.stream()
-                    .filter(d -> d.getMeasureTime() != null && 
-                            !d.getMeasureTime().toLocalDate().isBefore(startDate))
-                    .toList();
-        }
-        if (endDate != null) {
-            allData = allData.stream()
-                    .filter(d -> d.getMeasureTime() != null && 
-                            !d.getMeasureTime().toLocalDate().isAfter(endDate))
-                    .toList();
-        }
-        
-        // 按测量时间倒序排序
-        allData = allData.stream()
-                .sorted((a, b) -> {
-                    if (a.getMeasureTime() == null && b.getMeasureTime() == null) return 0;
-                    if (a.getMeasureTime() == null) return 1;
-                    if (b.getMeasureTime() == null) return -1;
-                    return b.getMeasureTime().compareTo(a.getMeasureTime());
-                })
-                .toList();
-        
-        // 内存分页
-        int start = (int) pageable.getOffset();
-        int end = Math.min((start + pageable.getPageSize()), allData.size());
-        List<HealthData> pageContent = allData.subList(start, end);
 
-        // 填充患者信息（医护端表格列使用 patient.name）
-        fillPatient(pageContent);
-        
-        return new org.springframework.data.domain.PageImpl<>(pageContent, pageable, allData.size());
+        com.baomidou.mybatisplus.extension.plugins.pagination.Page<HealthData> mpPage =
+                new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size);
+        com.baomidou.mybatisplus.extension.plugins.pagination.Page<HealthData> result =
+                healthDataRepository.selectPage(mpPage,
+                        Wrappers.<HealthData>lambdaQuery()
+                                .eq(patientId != null, HealthData::getPatientId, patientId)
+                                .eq(dataType != null, HealthData::getDataType, dataType)
+                                .ge(startDate != null, HealthData::getMeasureTime,
+                                        startDate != null ? startDate.atStartOfDay() : null)
+                                .le(endDate != null, HealthData::getMeasureTime,
+                                        endDate != null ? LocalDateTime.of(endDate, LocalTime.MAX) : null)
+                                .orderByDesc(HealthData::getMeasureTime));
+
+        fillPatient(result.getRecords());
+
+        return new org.springframework.data.domain.PageImpl<>(result.getRecords(), pageable, result.getTotal());
     }
 }
 

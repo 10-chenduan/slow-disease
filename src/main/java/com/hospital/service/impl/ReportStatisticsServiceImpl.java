@@ -4,6 +4,8 @@ package com.hospital.service.impl;
 
 import com.hospital.domain.vo.report.FollowUpMonthlyCountRow;
 
+import com.hospital.domain.entity.FollowUpRecord;
+
 import com.hospital.domain.vo.report.HighRiskMonthRow;
 
 import com.hospital.domain.vo.report.MonthlyAdverseEventPointVO;
@@ -36,6 +38,7 @@ import org.springframework.stereotype.Service;
 
 import org.springframework.transaction.annotation.Transactional;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 
 
 import java.time.LocalDate;
@@ -202,7 +205,7 @@ public class ReportStatisticsServiceImpl implements ReportStatisticsService {
 
 
 
-        vo.setAdverseEventMonthly(buildAdverseZeros(startYm, months));
+        vo.setAdverseEventMonthly(buildAdverseFromRecords(rangeStart, rangeEnd, startYm, months));
 
 
 
@@ -394,7 +397,19 @@ public class ReportStatisticsServiceImpl implements ReportStatisticsService {
 
 
 
-    private static List<MonthlyAdverseEventPointVO> buildAdverseZeros(YearMonth startYm, int months) {
+    private List<MonthlyAdverseEventPointVO> buildAdverseFromRecords(
+            LocalDate rangeStart, LocalDate rangeEnd, YearMonth startYm, int months) {
+
+        List<FollowUpRecord> records = followUpRecordMapper.selectList(
+                Wrappers.<FollowUpRecord>lambdaQuery()
+                        .eq(FollowUpRecord::getFollowUpResult, 3)
+                        .between(FollowUpRecord::getFollowUpDate, rangeStart, rangeEnd));
+
+        Map<String, Long> countByMonth = records.stream()
+                .filter(r -> r.getFollowUpDate() != null)
+                .collect(Collectors.groupingBy(
+                        r -> YearMonth.from(r.getFollowUpDate()).toString(),
+                        Collectors.counting()));
 
         List<MonthlyAdverseEventPointVO> list = new ArrayList<>();
 
@@ -404,13 +419,15 @@ public class ReportStatisticsServiceImpl implements ReportStatisticsService {
 
             String key = ym.toString();
 
+            long c = countByMonth.getOrDefault(key, 0L);
+
             MonthlyAdverseEventPointVO p = new MonthlyAdverseEventPointVO();
 
             p.setMonth(key);
 
             p.setLabel(ym.getYear() + "年" + ym.getMonthValue() + "月");
 
-            p.setPainIncreased(0);
+            p.setPainIncreased((int) c);
 
             p.setFall(0);
 

@@ -6,7 +6,7 @@
         康复训练任务
       </div>
       <p class="scope-note">
-        训练是否完成以本页<strong>上传训练照片</strong>为准；页面上的进度条仅反映是否已上传，并<strong>不</strong>依据任何弹窗或通知判断完成。任务日 0 点起 12 小时内须完成上传，超时系统将记为<strong>预期未完成</strong>且不可补传。
+        训练是否完成以本页<strong>上传训练照片</strong>为准；页面上的进度条仅反映是否已上传，并<strong>不</strong>依据任何弹窗或通知判断完成。训练照片仅可在任务日<strong>08:00-20:00</strong>内上传；该时段内若已存档可<strong>撤销</strong>后重新上传，超时系统将记为<strong>预期未完成</strong>且不可补传或撤销。
       </p>
       <div class="progress-overview">
         <span>任务总体完成度（按已上传照片任务占比）</span>
@@ -58,6 +58,21 @@
                 :before-upload="() => true">
                 <button type="button" class="btn-soft-upload">上传训练照片</button>
               </el-upload>
+              <button
+                v-if="canRevokePhoto(scope.row)"
+                type="button"
+                class="btn-soft-revoke"
+                :disabled="revokingId === scope.row.id"
+                @click="handleRevokePhoto(scope.row)">
+                {{ revokingId === scope.row.id ? '撤销中…' : '撤销照片' }}
+              </button>
+              <button
+                v-else-if="shouldShowUploadHint(scope.row) && !canUpload(scope.row)"
+                type="button"
+                class="btn-soft-upload is-disabled"
+                disabled>
+                {{ getUploadDisabledText(scope.row) }}
+              </button>
               <div v-if="scope.row.trainingPhotoSubmitTime" class="photo-time">
                 {{ formatDateTime(scope.row.trainingPhotoSubmitTime) }}
               </div>
@@ -110,7 +125,8 @@ export default {
     return {
       tasks: [],
       loading: false,
-      patientRecordMeta: {}
+      patientRecordMeta: {},
+      revokingId: null
     }
   },
   computed: {
@@ -159,6 +175,44 @@ export default {
       }
     },
 
+    canRevokePhoto(task) {
+      if (!task || !task.trainingPhotoUrl) return false
+      if (task.revokePhotoAllowed === true) return true
+      if (task.revokePhotoAllowed === false) return false
+      return (
+        this.isInUploadWindow(task) &&
+        !task.uploadLocked &&
+        task.taskStatus !== 4
+      )
+    },
+    async handleRevokePhoto(task) {
+      try {
+        await this.$confirm(
+          '撤销后将删除已存档的训练照片，可在今日 20:00 前重新上传。是否继续？',
+          '撤销训练照片',
+          { type: 'warning', confirmButtonText: '撤销', cancelButtonText: '取消' }
+        )
+      } catch (e) {
+        return
+      }
+      const patientId = this.$store.state.user?.patientId || this.$store.state.user?.id
+      if (!patientId) {
+        this.$message.error('无法获取患者ID，请重新登录')
+        return
+      }
+      this.revokingId = task.id
+      try {
+        await request.post(`/patient/rehab-training-tasks/${task.id}/revoke-photo`, undefined, {
+          params: { patientId }
+        })
+        this.$message.success('已撤销，可重新上传')
+        await this.loadTasks()
+      } catch (e) {
+        this.$message.error(e.response?.data?.message || '撤销失败')
+      } finally {
+        this.revokingId = null
+      }
+    },
     async handleUploadRequest(options, task) {
       const { file, onSuccess, onError } = options
       try {
@@ -220,14 +274,14 @@ export default {
     },
     getCompletionText(task) {
       if (this.isDone(task)) return '已完成'
-      if (task.uploadLocked || task.taskStatus === 5) return '预期未完成'
+      if (task.uploadLocked) return '预期未完成'
       if (this.isOverdue(task)) return '逾期未完成'
       if (task.taskStatus === 2) return '执行中'
       return '待完成'
     },
     completionPillKey(task) {
       if (this.isDone(task)) return 'done'
-      if (task.uploadLocked || task.taskStatus === 5) return 'overdue'
+      if (task.uploadLocked) return 'overdue'
       if (this.isOverdue(task)) return 'overdue'
       if (task.taskStatus === 2) return 'doing'
       return 'todo'
@@ -236,11 +290,29 @@ export default {
       if (!task || this.isDone(task)) return false
       if (task.uploadLocked) return false
       if (task.taskStatus === 4) return false
+      if (!this.isInUploadWindow(task)) return false
       return true
+    },
+    isInUploadWindow(task) {
+      if (!task || !task.taskDate) return false
+      const now = moment()
+      const start = moment(task.taskDate).hour(8).minute(0).second(0)
+      const end = moment(task.taskDate).hour(20).minute(0).second(0)
+      return now.isSameOrAfter(start) && now.isSameOrBefore(end)
+    },
+    shouldShowUploadHint(task) {
+      return Boolean(task) && !this.isDone(task)
+    },
+    getUploadDisabledText(task) {
+      if (!task) return '暂不可上传'
+      if (task.uploadLocked || this.isOverdue(task)) return '已超时不可上传'
+      if (task.taskStatus === 4) return '任务已取消'
+      if (!this.isInUploadWindow(task)) return '仅08:00-20:00可上传'
+      return '暂不可上传'
     },
     getActionText(task) {
       if (this.isDone(task)) return '已完成上传'
-      if (task.uploadLocked || task.taskStatus === 5) return '预期未完成'
+      if (task.uploadLocked) return '预期未完成'
       if (this.isOverdue(task)) return '任务已逾期'
       return '等待上传'
     },
@@ -385,9 +457,43 @@ export default {
   color: #0050b3;
 }
 
+.btn-soft-upload.is-disabled,
+.btn-soft-upload.is-disabled:hover {
+  color: #909399;
+  border-color: #dcdfe6;
+  background: #f5f7fa;
+  cursor: not-allowed;
+}
+
 .theme-admin .btn-soft-upload {
   color: var(--primary-color);
   border-color: rgba(27, 95, 143, 0.45);
+}
+
+.btn-soft-revoke {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #cf1322;
+  background: #fff;
+  border: 1px solid #ffccc7;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s;
+}
+
+.btn-soft-revoke:hover:not(:disabled) {
+  background: #fff1f0;
+  border-color: #ffa39e;
+}
+
+.btn-soft-revoke:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .photo-upload-slot >>> .el-upload {

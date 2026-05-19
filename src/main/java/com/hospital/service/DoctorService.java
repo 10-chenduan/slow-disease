@@ -18,6 +18,9 @@ public interface DoctorService {
     DoctorVO findById(Long id);
     /** 查询全部在职医生。 */
     List<DoctorVO> findAllActive();
+
+    /** 查询全部医生（含停用），仅管理端科室主任使用。 */
+    List<DoctorVO> findAllForManagement();
     /** 按科室查询医生。 */
     List<DoctorVO> findByDepartment(String department);
     /** 软删除医生。 */

@@ -65,7 +65,7 @@ public interface HealthDataMapper extends BaseMapper<HealthData> {
     default List<HealthData> findRecentData(Long patientId, Integer dataType, LocalDateTime startTime) {
         return selectList(Wrappers.<HealthData>lambdaQuery()
                 .eq(HealthData::getPatientId, patientId)
-                .eq(HealthData::getDataType, dataType)
+                .eq(dataType != null, HealthData::getDataType, dataType)
                 .ge(HealthData::getMeasureTime, startTime)
                 .orderByDesc(HealthData::getMeasureTime));
     }

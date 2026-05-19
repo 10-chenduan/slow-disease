@@ -8,7 +8,7 @@ import store from '@/store'
 
 Vue.use(VueRouter)
 
-// 管理端路由（管理员/医生均可访问）
+// 管理端路由：默认 admin（科室主任）与 doctor 均可访问；数据统计、医生管理页仅 admin
 const adminRoutes = [
   {
     path: '/admin',
@@ -77,7 +77,13 @@ const adminRoutes = [
     path: '/admin/statistics',
     name: 'AdminStatistics',
     component: () => import('@/views/admin/statistics/Statistics.vue'),
-    meta: { title: '数据统计', requiresAuth: true, roles: ['admin', 'doctor'] }
+    meta: { title: '数据统计', requiresAuth: true, roles: ['admin'] }
+  },
+  {
+    path: '/admin/doctor-manage',
+    name: 'AdminDoctorManage',
+    component: () => import('@/views/admin/doctor/DoctorManage.vue'),
+    meta: { title: '医生管理', requiresAuth: true, roles: ['admin'] }
   },
   {
     path: '/admin/health-data',

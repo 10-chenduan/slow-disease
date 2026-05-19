@@ -1,7 +1,10 @@
 package com.hospital.service.impl;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.hospital.domain.entity.FollowUpRecord;
 import com.hospital.domain.entity.FollowUpTask;
 import com.hospital.domain.entity.HealthRiskAssessment;
+import com.hospital.domain.entity.Patient;
 import com.hospital.domain.entity.PatientRecord;
 import com.hospital.domain.vo.DashboardStatisticsVO;
 import com.hospital.mapper.FollowUpRecordMapper;
@@ -61,18 +64,19 @@ public class DashboardServiceImpl implements DashboardService {
         LocalDate thirtyDaysAgo = today.minusDays(30);
         LocalDate firstDayOfMonth = today.withDayOfMonth(1);
 
-        vo.setTotalPatients(patientMapper.findAll().stream().filter(p -> p.getStatus() == 1).count());
+        vo.setTotalPatients(patientMapper.selectCount(
+                Wrappers.<Patient>lambdaQuery().eq(Patient::getStatus, 1)));
         vo.setActiveRecords((long) patientRecordMapper.findByRecordStatus(1).size());
         LocalDate followUpHorizon = today.plusDays(30);
         vo.setNeedFollowUp((long) patientRecordMapper.findNeedFollowUp(followUpHorizon).size());
         vo.setHighRiskPatients((long) healthRiskAssessmentMapper.findHighRiskPatients(thirtyDaysAgo).size());
         vo.setActiveMedicationRules(medicationReminderRuleMapper.countByStatus(1));
-        // 待回传/需关注：待回复(1) + 预期未完成(3)
         vo.setPendingMedicationReminders(medicationReminderInstanceMapper.countPendingOrOverdueAll());
-        vo.setMonthFollowUps(followUpRecordMapper.findAll().stream()
-                .filter(r -> r.getFollowUpDate() != null && !r.getFollowUpDate().isBefore(firstDayOfMonth))
-                .count());
-        vo.setPendingTasks((long) followUpTaskMapper.findTasksNeedExecute(today).size());
+        vo.setMonthFollowUps(followUpRecordMapper.selectCount(
+                Wrappers.<FollowUpRecord>lambdaQuery().ge(FollowUpRecord::getFollowUpDate, firstDayOfMonth)));
+        vo.setPendingTasks(followUpTaskMapper.selectCount(
+                Wrappers.<FollowUpTask>lambdaQuery().le(FollowUpTask::getTaskDate, today)
+                        .in(FollowUpTask::getTaskStatus, List.of(1, 2))));
         return vo;
     }
 
@@ -94,11 +98,11 @@ public class DashboardServiceImpl implements DashboardService {
             }
         }
 
-        long activePatients = myPatientIds.stream()
-                .map(pid -> patientMapper.findById(pid).orElse(null))
-                .filter(Objects::nonNull)
-                .filter(p -> p.getStatus() != null && p.getStatus() == 1)
-                .count();
+        long activePatients = 0;
+        if (!myPatientIds.isEmpty()) {
+            activePatients = patientMapper.selectCount(
+                    Wrappers.<Patient>lambdaQuery().in(Patient::getId, myPatientIds).eq(Patient::getStatus, 1));
+        }
         vo.setTotalPatients(activePatients);
 
         vo.setActiveRecords(myRecords.stream()
@@ -119,18 +123,26 @@ public class DashboardServiceImpl implements DashboardService {
                 .filter(rule -> doctorBizId.equals(rule.getDoctorId()))
                 .count());
 
-        // 待回传/需关注：以“规则归属医生”为口径（待回复=1、预期未完成=3），与回传列表可对账
         vo.setPendingMedicationReminders(medicationReminderInstanceMapper.countPendingOrOverdueByRuleDoctorId(doctorBizId));
 
-        vo.setMonthFollowUps(followUpRecordMapper.findAll().stream()
-                .filter(fr -> fr.getFollowUpDate() != null && !fr.getFollowUpDate().isBefore(firstDayOfMonth))
-                .filter(fr -> fr.getPatientRecordId() != null && myRecordIds.contains(fr.getPatientRecordId()))
-                .count());
+        long monthFollowUps = 0;
+        if (!myRecordIds.isEmpty()) {
+            monthFollowUps = followUpRecordMapper.selectCount(
+                    Wrappers.<FollowUpRecord>lambdaQuery()
+                            .ge(FollowUpRecord::getFollowUpDate, firstDayOfMonth)
+                            .in(FollowUpRecord::getPatientRecordId, myRecordIds));
+        }
+        vo.setMonthFollowUps(monthFollowUps);
 
-        List<FollowUpTask> pend = followUpTaskMapper.findTasksNeedExecute(today);
-        vo.setPendingTasks((long) pend.stream()
-                .filter(t -> doctorBizId.equals(t.getDoctorId()))
-                .count());
+        long pendingTasks = 0;
+        if (!myRecordIds.isEmpty()) {
+            pendingTasks = followUpTaskMapper.selectCount(
+                    Wrappers.<FollowUpTask>lambdaQuery()
+                            .le(FollowUpTask::getTaskDate, today)
+                            .in(FollowUpTask::getTaskStatus, List.of(1, 2))
+                            .eq(FollowUpTask::getDoctorId, doctorBizId));
+        }
+        vo.setPendingTasks(pendingTasks);
         return vo;
     }
 }

@@ -616,7 +616,7 @@ ON DUPLICATE KEY UPDATE `disease_name`=`disease_name`;
 -- ----------------------------
 -- 密码：123456，MD5加密后：e10adc3949ba59abbe56e057f20f883e
 INSERT INTO `sys_user` (`username`, `password`, `real_name`, `user_type`, `phone`, `email`, `status`, `create_time`) VALUES
-('admin', 'e10adc3949ba59abbe56e057f20f883e', '系统管理员', 1, '13800138000', 'admin@hospital.com', 1, NOW()),
+('admin', 'e10adc3949ba59abbe56e057f20f883e', '科室主任', 1, '13800138000', 'admin@hospital.com', 1, NOW()),
 ('doctor1', 'e10adc3949ba59abbe56e057f20f883e', '张文华', 2, '13800138001', 'doctor1@hospital.com', 1, NOW()),
 ('doctor2', 'e10adc3949ba59abbe56e057f20f883e', '李晓芳', 2, '13800138002', 'doctor2@hospital.com', 1, NOW())
 ON DUPLICATE KEY UPDATE `real_name`=`real_name`, `update_time`=NOW();
@@ -646,7 +646,7 @@ WHERE p.`status` = 1
 -- 3.5 插入系统角色
 -- ----------------------------
 INSERT INTO `sys_role` (`role_code`, `role_name`, `description`, `status`, `create_time`) VALUES
-('admin', '系统管理员', '系统管理员，拥有所有权限', 1, NOW()),
+('admin', '科室主任', '科室主任（主任医生端），负责医生管理与全院数据统计', 1, NOW()),
 ('doctor', '医生', '医生角色，可以管理患者档案和随访记录', 1, NOW()),
 ('patient', '患者', '患者角色，可以查看自己的健康档案和随访记录', 1, NOW())
 ON DUPLICATE KEY UPDATE `role_name`=`role_name`;

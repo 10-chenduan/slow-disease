@@ -3,7 +3,10 @@ package com.hospital.controller.patient;
 import com.hospital.common.response.Result;
 import com.hospital.common.security.ApiScopeHelper;
 import com.hospital.domain.entity.HealthData;
+import com.hospital.domain.entity.PatientRecord;
+import com.hospital.mapper.PatientRecordMapper;
 import com.hospital.service.HealthDataService;
+import com.hospital.service.HealthRiskAssessmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,9 +32,15 @@ import java.util.Map;
 public class PatientHealthDataController {
 
     private final HealthDataService healthDataService;
+    private final HealthRiskAssessmentService healthRiskAssessmentService;
+    private final PatientRecordMapper patientRecordMapper;
 
-    public PatientHealthDataController(HealthDataService healthDataService) {
+    public PatientHealthDataController(HealthDataService healthDataService,
+                                       HealthRiskAssessmentService healthRiskAssessmentService,
+                                       PatientRecordMapper patientRecordMapper) {
         this.healthDataService = healthDataService;
+        this.healthRiskAssessmentService = healthRiskAssessmentService;
+        this.patientRecordMapper = patientRecordMapper;
     }
 
     @Operation(summary = "录入健康数据")
@@ -50,7 +59,9 @@ public class PatientHealthDataController {
         if (healthData.getDataType() == null) return Result.error("数据类型不能为空");
         if (healthData.getDataValue() == null) return Result.error("数据值不能为空");
         if (healthData.getMeasureTime() == null) healthData.setMeasureTime(LocalDateTime.now());
-        return Result.success(healthDataService.save(healthData));
+        HealthData saved = healthDataService.save(healthData);
+        triggerRealtimeAssessment(saved.getPatientId());
+        return Result.success(saved);
     }
 
     @Operation(summary = "批量录入健康数据")
@@ -299,5 +310,31 @@ public class PatientHealthDataController {
 
     private static <T> Result<T> gateway(Result<?> g) {
         return Result.propagate(g);
+    }
+
+    /**
+     * 患者上报后触发一次实时风险评估（按最近一次上报数据口径）。
+     */
+    private void triggerRealtimeAssessment(Long patientId) {
+        try {
+            if (patientId == null) return;
+            List<PatientRecord> records = patientRecordMapper.findByPatientId(patientId);
+            if (records == null || records.isEmpty()) return;
+            PatientRecord latestRecord = records.stream()
+                    .filter(r -> r.getId() != null)
+                    .max((a, b) -> {
+                        LocalDateTime at = a.getUpdateTime() != null ? a.getUpdateTime() : a.getCreateTime();
+                        LocalDateTime bt = b.getUpdateTime() != null ? b.getUpdateTime() : b.getCreateTime();
+                        if (at == null && bt == null) return 0;
+                        if (at == null) return -1;
+                        if (bt == null) return 1;
+                        return at.compareTo(bt);
+                    })
+                    .orElse(null);
+            if (latestRecord == null || latestRecord.getId() == null) return;
+            healthRiskAssessmentService.autoAssess(patientId, latestRecord.getId());
+        } catch (Exception ignored) {
+            // 录入成功优先；评估失败不回滚主流程
+        }
     }
 }

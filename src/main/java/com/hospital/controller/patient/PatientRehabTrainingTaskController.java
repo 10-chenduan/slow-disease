@@ -89,5 +89,22 @@ public class PatientRehabTrainingTaskController {
         param.setPatientId(patientId);
         return Result.success(rehabTrainingTaskService.uploadPhoto(taskId, param.getPatientId(), photo));
     }
+
+    @Operation(summary = "撤销训练照片", description = "仅在任务当日 08:00–20:00 内可撤销已上传的训练照片，撤销后可重新上传")
+    @PostMapping("/{taskId}/revoke-photo")
+    public Result<Void> revokePhoto(
+            HttpServletRequest request,
+            @Parameter(description = "任务ID", required = true) @PathVariable Long taskId,
+            @Parameter(description = "患者ID", required = true) @RequestParam Long patientId) {
+        Result<?> g = ApiScopeHelper.requirePatientCaller(request);
+        if (g != null) {
+            return Result.propagate(g);
+        }
+        if (!ApiScopeHelper.assertPatientMatches(request, patientId)) {
+            return Result.forbidden("无权操作");
+        }
+        rehabTrainingTaskService.revokePhoto(taskId, patientId);
+        return Result.success();
+    }
 }
 

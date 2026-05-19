@@ -15,7 +15,7 @@
             <div class="card-icon">
               <i class="el-icon-user-solid"></i>
             </div>
-            <div class="card-title">医生端</div>
+            <div class="card-title">医生</div>
             <div class="card-arrow">
               <i class="el-icon-arrow-right"></i>
             </div>
@@ -33,7 +33,7 @@
         </div>
       </div>
 
-      <!-- 医生端登录表单 -->
+      <!-- 医生 / 主任医生账号登录 -->
       <div class="login-box admin-box" v-if="loginType === 'admin'">
         <div class="login-header">
           <div class="back-btn" @click="backToSelector">
@@ -43,7 +43,7 @@
           <div class="header-icon admin-icon">
             <i class="el-icon-user-solid"></i>
           </div>
-          <h2>医生端登录</h2>
+          <h2>医生登录</h2>
         </div>
         
         <el-form :model="adminForm" :rules="adminRules" ref="adminForm" label-width="80px" class="login-form">
@@ -66,8 +66,8 @@
         
         <div class="login-tip admin-tip">
           <p><strong>测试账号：</strong></p>
-          <p>• 管理员：admin / 123456</p>
-          <p>• 医生：doctor1 / 123456</p>
+          <p>• 科室主任：admin / 123456（医生管理、全院数据统计）</p>
+          <p>• 医生：doctor1 / 123456（日常随访与患者管理）</p>
           <p class="tip-warning" v-if="showDataTip">提示：如登录失败，请先执行测试数据脚本创建账号</p>
         </div>
       </div>

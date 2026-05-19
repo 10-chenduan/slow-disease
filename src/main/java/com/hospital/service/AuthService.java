@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.util.DigestUtils;
 
 import java.nio.charset.StandardCharsets;
@@ -46,6 +47,26 @@ public class AuthService {
     
     @Autowired
     private JwtUtil jwtUtil;
+
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+
+    /**
+     * 验证密码：BCrypt → MD5兜底，匹配后自动升级旧哈希。
+     */
+    private boolean verifyAndUpgrade(SysUser user, String rawPassword) {
+        String stored = user.getPassword();
+        if (stored != null && stored.startsWith("$2")) {
+            // 已是BCrypt格式，直接校验
+            return passwordEncoder.matches(rawPassword, stored);
+        }
+        // 旧MD5格式：比对后自动升级
+        String md5Input = DigestUtils.md5DigestAsHex(rawPassword.getBytes(StandardCharsets.UTF_8));
+        if (stored != null && stored.equals(md5Input)) {
+            user.setPassword(passwordEncoder.encode(rawPassword));
+            return true;
+        }
+        return false;
+    }
     
     /**
      * 管理员登录
@@ -66,12 +87,11 @@ public class AuthService {
         
         // 验证用户类型（1-系统管理员，2-医生）
         if (user.getUserType() != 1 && user.getUserType() != 2) {
-            throw new RuntimeException("该账号不是管理员或医生账号");
+            throw new RuntimeException("用户名或密码错误");
         }
-        
-        // 验证密码（简单MD5加密，实际生产环境应使用BCrypt等）
-        String encryptedPassword = DigestUtils.md5DigestAsHex(password.getBytes(StandardCharsets.UTF_8));
-        if (!user.getPassword().equals(encryptedPassword)) {
+
+        // 验证密码（BCrypt + MD5兜底，旧密码自动升级）
+        if (!verifyAndUpgrade(user, password)) {
             throw new RuntimeException("用户名或密码错误");
         }
         
@@ -127,7 +147,7 @@ public class AuthService {
 
         SysUser newUser = new SysUser();
         newUser.setUsername(username);
-        newUser.setPassword(DigestUtils.md5DigestAsHex(defaultPassword.getBytes(StandardCharsets.UTF_8)));
+        newUser.setPassword(passwordEncoder.encode(defaultPassword));
         newUser.setRealName(doctor.getName());
         newUser.setUserType(2);
         newUser.setDoctorId(doctor.getId());
@@ -145,35 +165,26 @@ public class AuthService {
      * @return 登录结果
      */
     public Map<String, Object> patientLogin(String username, String password) {
-        // 输入密码：明文（用户输入身份证后6位）
-        String encryptedPassword = DigestUtils.md5DigestAsHex(password.getBytes(StandardCharsets.UTF_8));
-        
-        // 先尝试查找系统用户（sys_user）里是否已存在患者账号
+        // 查找系统用户
         SysUser user = sysUserRepository.findByUsernameAndStatus(username, 1).orElse(null);
-        
-        // 无 sys_user 时，允许基于 patient 表自动创建患者登录账号（保证“历史数据/测试数据可直接登录”）
+
         Patient patient;
         if (user != null) {
-            // 验证用户类型（3-患者）
             if (user.getUserType() != 3) {
-                throw new RuntimeException("该账号不是患者账号");
+                throw new RuntimeException("用户名或密码错误");
             }
-
             patient = patientRepository.findById(user.getPatientId())
-                    .orElseThrow(() -> new RuntimeException("患者信息不存在"));
+                    .orElseThrow(() -> new RuntimeException("用户名或密码错误"));
 
-            // 验证密码策略：
-            // 1) 先校验 sys_user.password
-            // 2) 不一致时，用 patient.id_card 后6位兜底校验并回写 sys_user（修复“患者表更新但账号表未同步”的历史数据问题）
-            boolean passwordOk = user.getPassword().equals(encryptedPassword);
+            // 验证密码：BCrypt → MD5兜底 → 身份证后6位兜底
+            boolean passwordOk = verifyAndUpgrade(user, password);
             if (!passwordOk) {
+                // 身份证后6位兜底：MD5(suffix6) == MD5(input) 即 suffix6 == input
                 String idCard = patient.getIdCard() == null ? "" : patient.getIdCard().trim();
                 if (idCard.length() >= 6) {
                     String suffix6 = idCard.substring(idCard.length() - 6);
-                    String expectedFromIdCard = DigestUtils.md5DigestAsHex(suffix6.getBytes(StandardCharsets.UTF_8));
-                    if (expectedFromIdCard.equals(encryptedPassword)) {
-                        user.setPassword(expectedFromIdCard);
-                        sysUserRepository.save(user);
+                    if (suffix6.equals(password)) {
+                        user.setPassword(passwordEncoder.encode(password));
                         passwordOk = true;
                     }
                 }
@@ -182,29 +193,31 @@ public class AuthService {
                 throw new RuntimeException("用户名或密码错误");
             }
         } else {
-            // 查找患者信息（username=患者编号）
             patient = patientRepository.findByPatientNo(username)
                     .orElseThrow(() -> new RuntimeException("用户名或密码错误"));
-            
+
             if (patient.getStatus() != 1) {
-                throw new RuntimeException("该患者账号已被停用");
-            }
-            
-            // 生成期望密码：MD5(身份证号后6位)
-            String idCard = patient.getIdCard() == null ? "" : patient.getIdCard().trim();
-            if (idCard.length() < 6) {
-                throw new RuntimeException("身份证号格式错误");
-            }
-            String suffix6 = idCard.substring(idCard.length() - 6);
-            String expectedEncrypted = DigestUtils.md5DigestAsHex(suffix6.getBytes(StandardCharsets.UTF_8));
-            if (!expectedEncrypted.equals(encryptedPassword)) {
                 throw new RuntimeException("用户名或密码错误");
             }
-            
-            // 自动创建 sys_user（user_type=3）
+
+            // 患者首次登录：密码默认为身份证号后6位
+            String idCard = patient.getIdCard() == null ? "" : patient.getIdCard().trim();
+            if (idCard.length() < 6) {
+                throw new RuntimeException("用户名或密码错误");
+            }
+            String suffix6 = idCard.substring(idCard.length() - 6);
+            // 同时支持：旧系统用MD5存储时，已存在sys_user的密码可能是MD5(suffix6)
+            if (!suffix6.equals(password)) {
+                String md5Input = DigestUtils.md5DigestAsHex(password.getBytes(StandardCharsets.UTF_8));
+                String md5Suffix = DigestUtils.md5DigestAsHex(suffix6.getBytes(StandardCharsets.UTF_8));
+                if (!md5Input.equals(md5Suffix)) {
+                    throw new RuntimeException("用户名或密码错误");
+                }
+            }
+
             SysUser newUser = new SysUser();
             newUser.setUsername(patient.getPatientNo());
-            newUser.setPassword(expectedEncrypted);
+            newUser.setPassword(passwordEncoder.encode(password));
             newUser.setRealName(patient.getName());
             newUser.setUserType(3);
             newUser.setPatientId(patient.getId());
@@ -307,7 +320,7 @@ public class AuthService {
         // 创建系统用户（用于登录）
         SysUser sysUser = new SysUser();
         sysUser.setUsername(patientNo);
-        sysUser.setPassword(DigestUtils.md5DigestAsHex(password.getBytes(StandardCharsets.UTF_8)));
+        sysUser.setPassword(passwordEncoder.encode(password));
         sysUser.setRealName(name);
         sysUser.setUserType(3); // 患者
         sysUser.setPatientId(patient.getId());
@@ -390,7 +403,7 @@ public class AuthService {
         // 创建系统用户
         SysUser sysUser = new SysUser();
         sysUser.setUsername(username);
-        sysUser.setPassword(DigestUtils.md5DigestAsHex(password.getBytes(StandardCharsets.UTF_8)));
+        sysUser.setPassword(passwordEncoder.encode(password));
         sysUser.setRealName(realName);
         sysUser.setUserType(2); // 医生
         sysUser.setDoctorId(doctor.getId());
@@ -418,7 +431,7 @@ public class AuthService {
     /**
      * 生成患者编号（P + 日期 + 时间片段）。
      *
-     * <p>这里用“重试最多10次”的方式规避极端并发下的重复值，
+     * <p>这里用"重试最多10次"的方式规避极端并发下的重复值，
      * 最终唯一性仍由数据库约束兜底更可靠。</p>
      */
     private String generatePatientNo() {

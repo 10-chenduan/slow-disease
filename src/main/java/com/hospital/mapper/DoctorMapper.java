@@ -50,6 +50,11 @@ public interface DoctorMapper extends BaseMapper<Doctor> {
         return selectList(Wrappers.<Doctor>lambdaQuery().eq(Doctor::getStatus, status));
     }
 
+    /** 全部医生（含停用），供科室主任管理页使用。 */
+    default List<Doctor> findAllOrderByIdDesc() {
+        return selectList(Wrappers.<Doctor>lambdaQuery().orderByDesc(Doctor::getId));
+    }
+
     /** 判断主键是否存在。 */
     default boolean existsById(Long id) {
         return selectById(id) != null;

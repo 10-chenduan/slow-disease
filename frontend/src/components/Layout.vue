@@ -4,13 +4,13 @@
     <el-aside width="200px" class="sidebar" v-if="user">
       <div class="logo" :class="isDoctorSide ? 'admin-logo' : 'patient-logo'">
         <i class="el-icon-first-aid-kit medical-icon"></i>
-        <span>{{ isDoctorSide ? '医生端' : '患者端' }}</span>
+        <span>{{ adminSideTitle }}</span>
       </div>
       <el-menu
         :default-active="activeMenu"
         router
         class="sidebar-menu">
-        <!-- 医生端菜单 -->
+        <!-- 医护管理端菜单 -->
         <template v-if="isDoctorSide">
           <el-menu-item index="/admin/dashboard">
             <i class="el-icon-s-home"></i>
@@ -76,7 +76,11 @@
             <i class="el-icon-warning"></i>
             <span>风险评估</span>
           </el-menu-item>
-          <el-menu-item index="/admin/statistics">
+          <el-menu-item v-if="isDeptHead" index="/admin/doctor-manage">
+            <i class="el-icon-user-solid"></i>
+            <span>医生管理</span>
+          </el-menu-item>
+          <el-menu-item v-if="isDeptHead" index="/admin/statistics">
             <i class="el-icon-data-analysis"></i>
             <span>数据统计</span>
           </el-menu-item>
@@ -132,9 +136,11 @@
           <el-dropdown>
               <span class="user-info" :class="isDoctorSide ? 'admin-user' : 'patient-user'">
               <i :class="isDoctorSide ? 'el-icon-user-solid' : 'el-icon-user'"></i>
-              {{ user.name }}
-              <span style="margin-left: 8px; font-size: 12px; color: #909399;">
-                ({{ isDoctorSide ? '医生端' : '患者' }})
+              {{ isDoctorSide ? staffHeaderName : user.name }}
+              <span
+                v-if="user.role === 'doctor' || user.role === 'patient'"
+                style="margin-left: 8px; font-size: 12px; color: #909399;">
+                ({{ adminSideRoleLabel }})
               </span>
               <i class="el-icon-arrow-down"></i>
             </span>
@@ -155,7 +161,7 @@
 
 <script>
 /**
- * 布局壳：侧栏菜单（医生/患者）、顶栏标题与退出登录。
+ * 布局壳：侧栏菜单（主任医生/医生与患者）、顶栏标题与退出登录。
  */
 
 import { mapState } from 'vuex'
@@ -166,6 +172,27 @@ export default {
     ...mapState(['user']),
     isDoctorSide() {
       return this.user && (this.user.role === 'admin' || this.user.role === 'doctor')
+    },
+    isDeptHead() {
+      return this.user && this.user.role === 'admin'
+    },
+    adminSideTitle() {
+      if (!this.user) return ''
+      if (this.user.role === 'admin') return '主任医生端'
+      if (this.user.role === 'doctor') return '医生'
+      return '患者端'
+    },
+    adminSideRoleLabel() {
+      if (!this.user) return ''
+      if (this.user.role === 'admin') return '科室主任'
+      if (this.user.role === 'doctor') return '医生'
+      return '患者'
+    },
+    /** 顶栏展示名：主任医生账号在库中可能为「系统管理员」，界面统一为「科室主任」。 */
+    staffHeaderName() {
+      if (!this.user) return ''
+      if (this.user.role === 'admin') return '科室主任'
+      return this.user.name || ''
     },
     layoutTheme() {
       if (!this.user) return ''
@@ -178,6 +205,9 @@ export default {
       }
       if (path.startsWith('/admin/patient-record')) {
         return '/admin/patient/list'
+      }
+      if (path.startsWith('/admin/doctor-manage')) {
+        return '/admin/doctor-manage'
       }
       return path
     },

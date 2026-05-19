@@ -1,4 +1,4 @@
-package com.hospital;
+ package com.hospital;
 
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
@@ -14,4 +14,5 @@ public class SlowDiseaseApplication {
         SpringApplication.run(SlowDiseaseApplication.class, args);
     }
 }
+
 

@@ -50,6 +50,11 @@ public class DoctorServiceImpl implements DoctorService {
     }
 
     @Override
+    public List<DoctorVO> findAllForManagement() {
+        return doctorRepository.findAllOrderByIdDesc().stream().map(this::toVO).toList();
+    }
+
+    @Override
     public List<DoctorVO> findByDepartment(String department) {
         return doctorRepository.findByDepartment(department).stream().map(this::toVO).toList();
     }

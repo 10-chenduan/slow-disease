@@ -11,7 +11,7 @@ import java.util.Objects;
  *
  * <p>依赖 {@link com.hospital.interceptor.JwtInterceptor} 写入的 request 属性。</p>
  * <ul>
- *   <li>userType=1 管理员：可传递 {@code requestedDoctorId} 过滤全院或某医生维度；不传表示不按医生收缩。</li>
+ *   <li>userType=1 科室主任（主任医生端账号）：可传递 {@code requestedDoctorId} 过滤全院或某医生维度；不传表示不按医生收缩。</li>
  *   <li>userType=2 医生：忽略调用方传入的 doctorId/path，仅能访问 {@code scopedDoctorBizId} 对应范围。</li>
  *   <li>userType=3 患者：JWT 中的 userId 即患者主键 patient.id。</li>
  * </ul>
@@ -87,6 +87,14 @@ public final class ApiScopeHelper {
     public static Result<?> requirePatientCaller(HttpServletRequest request) {
         if (!Integer.valueOf(3).equals(userType(request))) {
             return forbidden("此接口仅限患者账号访问");
+        }
+        return null;
+    }
+
+    /** 科室主任 / 系统管理员（userType=1）专用接口校验。 */
+    public static Result<?> requireAdminCaller(HttpServletRequest request) {
+        if (!Integer.valueOf(1).equals(userType(request))) {
+            return forbidden("此功能仅限科室主任账号访问");
         }
         return null;
     }

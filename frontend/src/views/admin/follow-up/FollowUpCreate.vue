@@ -8,7 +8,18 @@
 
       <el-form :model="form" label-width="120">
         <el-form-item label="患者档案ID">
-          <el-input v-model="form.patientRecordId" disabled />
+          <el-select
+            v-model="form.patientRecordId"
+            filterable
+            placeholder="请选择患者档案"
+            style="width: 100%;"
+            @change="handlePatientRecordChange">
+            <el-option
+              v-for="item in patientRecordOptions"
+              :key="item.id"
+              :label="item.label"
+              :value="item.id" />
+          </el-select>
         </el-form-item>
 
         <el-form-item label="随访日期">
@@ -102,6 +113,8 @@ export default {
   data() {
     return {
       saving: false,
+      patientRecordOptions: [],
+      patientRecordMap: {},
       form: {
         patientRecordId: null,
         followUpDate: moment().format('YYYY-MM-DD'),
@@ -126,18 +139,76 @@ export default {
   },
   methods: {
     async initFromQuery() {
-      const patientRecordId = this.$route.query.patientRecordId
-      if (!patientRecordId) {
-        this.$message.error('缺少患者档案ID，无法创建随访')
+      await this.loadPatientRecordOptions()
+      const recordId = await this.resolvePatientRecordIdFromQuery()
+      if (recordId) {
+        this.form.patientRecordId = Number(recordId)
+        this.handlePatientRecordChange(this.form.patientRecordId)
         return
       }
-      this.form.patientRecordId = patientRecordId
+      if (!this.patientRecordOptions.length) {
+        this.$message.error('暂无可用患者档案，无法创建随访')
+      } else {
+        this.$message.warning('未指定患者档案，请先选择后再创建随访')
+      }
+    },
+    async loadPatientRecordOptions() {
       try {
-        const res = await request.get(`/admin/patient-record/${patientRecordId}`)
+        const res = await request.get('/admin/patient-record/page', {
+          params: {
+            page: 1,
+            size: 500,
+            recordStatus: 1
+          }
+        })
+        const list = Array.isArray(res.data?.content) ? res.data.content : []
+        this.patientRecordOptions = list.map(item => {
+          const patientName = item?.patient?.name || `患者#${item.patientId || '-'}`
+          const diseaseName = item?.diseaseType?.diseaseName || '未标注病种'
+          return {
+            id: item.id,
+            doctorId: item?.doctorId || item?.doctor?.id || null,
+            label: `${patientName} / 档案#${item.id} / ${diseaseName}`
+          }
+        })
+        this.patientRecordMap = this.patientRecordOptions.reduce((acc, cur) => {
+          acc[cur.id] = cur
+          return acc
+        }, {})
+      } catch (error) {
+        this.$message.error('加载患者档案列表失败')
+      }
+    },
+    async resolvePatientRecordIdFromQuery() {
+      const q = this.$route.query || {}
+      if (q.patientRecordId) return q.patientRecordId
+      if (!q.patientId) return null
+      try {
+        const res = await request.get(`/admin/patient-record/patient/${q.patientId}`)
+        const list = Array.isArray(res.data) ? res.data : []
+        if (!list.length) return null
+        const preferred = list.find(i => i?.recordStatus === 1) || list[0]
+        return preferred?.id || null
+      } catch (error) {
+        return null
+      }
+    },
+    async handlePatientRecordChange(recordId) {
+      if (!recordId) {
+        this.form.doctorId = null
+        return
+      }
+      const item = this.patientRecordMap[Number(recordId)]
+      if (item?.doctorId) {
+        this.form.doctorId = item.doctorId
+        return
+      }
+      try {
+        const res = await request.get(`/admin/patient-record/${recordId}`)
         const pr = res.data || {}
         this.form.doctorId = pr.doctorId || (pr.doctor ? pr.doctor.id : null)
-      } catch (e) {
-        this.$message.error('加载患者档案失败')
+      } catch (error) {
+        this.form.doctorId = null
       }
     },
     handleCancel() {
@@ -148,7 +219,7 @@ export default {
     },
     async handleSave() {
       if (!this.form.patientRecordId) {
-        this.$message.error('患者档案ID不能为空')
+        this.$message.error('请先选择患者档案')
         return
       }
       if (!this.form.doctorId) {
@@ -157,7 +228,12 @@ export default {
       }
       this.saving = true
       try {
-        await request.post('/admin/follow-up-record', this.form)
+        const payload = {
+          ...this.form,
+          patientRecordId: Number(this.form.patientRecordId),
+          doctorId: Number(this.form.doctorId)
+        }
+        await request.post('/admin/follow-up-record', payload)
         this.$message.success('随访已创建')
         this.$router.push({
           path: '/admin/follow-up',

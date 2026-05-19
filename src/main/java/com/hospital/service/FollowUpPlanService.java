@@ -11,7 +11,14 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+
+import com.hospital.util.RehabTrainingEvaluationHelper;
+
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.Arrays;
 import java.util.List;
 
@@ -31,33 +38,41 @@ public class FollowUpPlanService {
     private FollowUpTaskMapper taskRepository;
     
     /**
-     * 创建随访计划
+     * 创建随访计划：保存后若开启自动生成且状态启用，立即追赶应生成的任务。
      */
     public FollowUpPlan save(FollowUpPlan plan) {
-        // 如果未设置下次随访日期，根据开始日期和频率计算
         if (plan.getNextFollowUpDate() == null && plan.getStartDate() != null) {
             plan.setNextFollowUpDate(plan.getStartDate());
         }
-        
-        return planRepository.save(plan);
+
+        FollowUpPlan saved = planRepository.save(plan);
+        if (saved.getAutoGenerateTask() != null && saved.getAutoGenerateTask() == 1
+                && saved.getPlanStatus() != null && saved.getPlanStatus() == 1) {
+            catchUpTaskGeneration(saved);
+        }
+        return saved;
     }
-    
+
     /**
-     * 更新随访计划
+     * 更新随访计划：若启用了自动生成，立即追赶应生成的任务。
      */
     public FollowUpPlan update(FollowUpPlan plan) {
         FollowUpPlan existing = planRepository.findById(plan.getId())
                 .orElseThrow(() -> new RuntimeException("随访计划不存在"));
-        
-        // 更新字段
+
         if (plan.getPlanName() != null) existing.setPlanName(plan.getPlanName());
         if (plan.getPlanType() != null) existing.setPlanType(plan.getPlanType());
         if (plan.getFrequency() != null) existing.setFrequency(plan.getFrequency());
         if (plan.getNextFollowUpDate() != null) existing.setNextFollowUpDate(plan.getNextFollowUpDate());
         if (plan.getPlanStatus() != null) existing.setPlanStatus(plan.getPlanStatus());
         if (plan.getDescription() != null) existing.setDescription(plan.getDescription());
-        
-        return planRepository.save(existing);
+
+        FollowUpPlan saved = planRepository.save(existing);
+        if (saved.getAutoGenerateTask() != null && saved.getAutoGenerateTask() == 1
+                && saved.getPlanStatus() != null && saved.getPlanStatus() == 1) {
+            catchUpTaskGeneration(saved);
+        }
+        return saved;
     }
     
     /**
@@ -78,28 +93,33 @@ public class FollowUpPlanService {
     }
     
     /**
-     * 自动生成随访任务
-     * 定时任务：每天凌晨执行，检查需要生成任务的计划
+     * 自动生成随访任务：每小时执行一次（而不仅限于凌晨1点），避免应用未运行时错过任务生成。
      */
-    @Scheduled(cron = "0 0 1 * * ?") // 每天凌晨1点执行
+    @Scheduled(cron = "0 30 * * * ?")
     public void autoGenerateTasks() {
-        log.info("开始自动生成随访任务...");
-        
+        log.info("开始自动检查随访任务...");
+
         LocalDate today = LocalDate.now();
         List<FollowUpPlan> plans = planRepository.findPlansNeedGenerateTask(today);
-        
+
         for (FollowUpPlan plan : plans) {
             try {
-                generateTaskFromPlan(plan);
-                // 更新下次随访日期
-                plan.setNextFollowUpDate(plan.getNextFollowUpDate().plusDays(plan.getFrequency()));
-                planRepository.save(plan);
+                catchUpTaskGeneration(plan);
             } catch (Exception e) {
                 log.error("生成随访任务失败，计划ID：{}", plan.getId(), e);
             }
         }
-        
-        log.info("自动生成随访任务完成，共生成{}个任务", plans.size());
+
+        log.info("自动检查随访任务完成，共检查{}个计划", plans.size());
+    }
+
+    /**
+     * 应用启动后立即追赶所有活跃计划的逾期任务，避免因应用未在凌晨1点运行而错过任务生成。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void startupCatchUp() {
+        log.info("应用启动后追赶随访计划任务...");
+        autoGenerateTasks();
     }
     
     /**
@@ -137,6 +157,57 @@ public class FollowUpPlanService {
         return savedTask;
     }
     
+    /**
+     * 追赶式推进：对已过去的日期仅推进日期（不生成已逾期的任务），仅当目标日期上传截止时间未过时才生成任务。
+     */
+    private void catchUpTaskGeneration(FollowUpPlan plan) {
+        LocalDate today = LocalDate.now();
+        LocalDateTime now = LocalDateTime.now();
+        int skipped = 0;
+        while (plan.getPlanStatus() != null && plan.getPlanStatus() == 1
+                && plan.getNextFollowUpDate() != null
+                && !plan.getNextFollowUpDate().isAfter(today)) {
+            LocalDate taskDate = plan.getNextFollowUpDate();
+            // 专项检查(康复)与患者端上传时限一致：任务日 12:00；其它随访类型按任务日末刻跳过
+            LocalDateTime deadline;
+            if (plan.getPlanType() != null && plan.getPlanType() == 3) {
+                deadline = RehabTrainingEvaluationHelper.computeRehabPhotoDeadlineForDate(taskDate);
+            } else {
+                deadline = LocalDateTime.of(taskDate, LocalTime.MAX);
+            }
+            if (deadline == null || now.isAfter(deadline)) {
+                // 该日期截止时间已过，仅推进日期不生成任务，避免生成后立即被逾期调度标记为 status=5
+                advancePlanToNextDate(plan);
+                skipped++;
+                continue;
+            }
+            generateTaskFromPlan(plan);
+            skipped++;
+            if (skipped > 365) {
+                log.warn("计划 {} 追赶处理超过365次，强制中断", plan.getId());
+                break;
+            }
+        }
+        if (skipped > 0) {
+            log.info("计划 {} 追赶处理 {} 次，nextFollowUpDate 已推进至 {}", plan.getId(), skipped,
+                    plan.getNextFollowUpDate());
+        }
+    }
+
+    /**
+     * 仅将计划推进到下一个随访日期，不生成任务（用于跳过已逾期的历史节点）。
+     */
+    private void advancePlanToNextDate(FollowUpPlan plan) {
+        if (plan.getEndDate() == null
+                || plan.getNextFollowUpDate().plusDays(plan.getFrequency()).isBefore(plan.getEndDate())
+                || plan.getNextFollowUpDate().plusDays(plan.getFrequency()).isEqual(plan.getEndDate())) {
+            plan.setNextFollowUpDate(plan.getNextFollowUpDate().plusDays(plan.getFrequency()));
+        } else {
+            plan.setPlanStatus(2);
+        }
+        planRepository.save(plan);
+    }
+
     /**
      * 根据计划类型确定任务类型
      */

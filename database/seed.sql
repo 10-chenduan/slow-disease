@@ -1608,6 +1608,16 @@ UPDATE `sys_user` u
 JOIN `doctor` d ON d.`doctor_no` = 'D002' AND u.`username` = 'doctor2'
 SET u.`real_name` = d.`name`, u.`phone` = d.`phone`, u.`email` = d.`email`, u.`update_time` = NOW();
 
+UPDATE `sys_user`
+SET `real_name` = '科室主任', `update_time` = NOW()
+WHERE `username` = 'admin' AND `user_type` = 1;
+
+UPDATE `sys_role`
+SET `role_name` = '科室主任',
+    `description` = '科室主任（主任医生端），负责医生管理与全院数据统计',
+    `update_time` = NOW()
+WHERE `role_code` = 'admin';
+
 -- ---------------------------------------------------------------------------
 -- 2. 患者主数据（虚构身份证号仅用于演示，请勿用于实名业务）
 -- ---------------------------------------------------------------------------

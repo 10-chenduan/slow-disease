@@ -38,9 +38,22 @@ public class FollowUpRecordService {
      * 创建随访记录
      */
     public FollowUpRecord save(FollowUpRecord followUpRecord) {
+        if (followUpRecord.getPatientRecordId() == null) {
+            throw new RuntimeException("患者档案ID不能为空");
+        }
         // 验证患者档案是否存在
         PatientRecord patientRecord = patientRecordRepository.findById(followUpRecord.getPatientRecordId())
                 .orElseThrow(() -> new RuntimeException("患者档案不存在"));
+        if (patientRecord.getPatientId() == null) {
+            throw new RuntimeException("患者档案缺少患者ID，无法创建随访");
+        }
+
+        if (followUpRecord.getDoctorId() == null) {
+            followUpRecord.setDoctorId(patientRecord.getDoctorId());
+        }
+        if (followUpRecord.getDoctorId() == null) {
+            throw new RuntimeException("随访医生ID不能为空");
+        }
         
         // 验证医生是否存在
         doctorRepository.findById(followUpRecord.getDoctorId())

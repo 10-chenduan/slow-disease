@@ -25,9 +25,14 @@ public class MedicationReminderRuleService {
     @Autowired
     private MedicationReminderRuleMapper ruleRepository;
 
+    @Autowired
+    private MedicationReminderDispatchService dispatchService;
+
     public MedicationReminderRule create(MedicationReminderRule rule) {
         normalizeAndInit(rule);
-        return ruleRepository.save(rule);
+        MedicationReminderRule saved = ruleRepository.save(rule);
+        dispatchService.dispatchRuleNow(saved);
+        return saved;
     }
 
     public MedicationReminderRule update(MedicationReminderRule rule) {
@@ -56,7 +61,9 @@ public class MedicationReminderRuleService {
         // 更新后重置 nextFireTime（确保配置生效）
         existing.setNextFireTime(null);
         normalizeAndInit(existing);
-        return ruleRepository.save(existing);
+        MedicationReminderRule saved = ruleRepository.save(existing);
+        dispatchService.dispatchRuleNow(saved);
+        return saved;
     }
 
     @Transactional(readOnly = true)

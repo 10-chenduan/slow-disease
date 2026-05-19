@@ -11,6 +11,8 @@ import com.hospital.mapper.PatientRecordMapper;
 import com.hospital.mapper.PatientMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.support.CronSequenceGenerator;
 import org.springframework.stereotype.Service;
@@ -45,6 +47,22 @@ public class MedicationReminderDispatchService {
 
     @Autowired
     private HealthRiskAssessmentMapper healthRiskAssessmentRepository;
+
+    /**
+     * 应用启动后立即为所有活跃规则下发首批提醒实例，避免已存在的规则等待 cron 触发。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void startupDispatch() {
+        log.info("应用启动后立即下发所有活跃用药提醒规则...");
+        List<MedicationReminderRule> activeRules = ruleRepository.findByStatus(1);
+        for (MedicationReminderRule rule : activeRules) {
+            try {
+                dispatchRuleNow(rule);
+            } catch (Exception e) {
+                log.error("启动下发规则 {} 失败", rule.getId(), e);
+            }
+        }
+    }
 
     // 每分钟轮询一次（原型实现：不做动态cron注册）
     @Scheduled(fixedDelay = 60_000)
@@ -173,6 +191,45 @@ public class MedicationReminderDispatchService {
 
             instanceRepository.save(next);
         }
+    }
+
+    /**
+     * 规则创建/更新时立即生成首批提醒实例，无需等待 cron 轮询。
+     * 不影响规则的 nextFireTime（下一次 cron 触发时间）。
+     * 若患者今日已有该规则实例则跳过，避免重复。
+     */
+    public void dispatchRuleNow(MedicationReminderRule rule) {
+        LocalDateTime now = LocalDateTime.now();
+        if (rule.getStatus() == null || rule.getStatus() != 1) {
+            return;
+        }
+        if (!isRuleInDateRange(rule, now.toLocalDate())) {
+            return;
+        }
+        LocalDateTime todayStart = now.toLocalDate().atStartOfDay();
+        List<Long> patientIds = resolveEligiblePatients(rule);
+        for (Long patientId : patientIds) {
+            boolean existsToday = instanceRepository.exists(
+                    Wrappers.<MedicationReminderInstance>lambdaQuery()
+                            .eq(MedicationReminderInstance::getRuleId, rule.getId())
+                            .eq(MedicationReminderInstance::getPatientId, patientId)
+                            .ge(MedicationReminderInstance::getCreateTime, todayStart));
+            if (existsToday) {
+                continue;
+            }
+            MedicationReminderInstance inst = new MedicationReminderInstance();
+            inst.setRuleId(rule.getId());
+            inst.setPatientId(patientId);
+            inst.setCycleId(UUID.randomUUID().toString());
+            inst.setAttemptIndex(1);
+            inst.setDueTime(now);
+            inst.setSentTime(now);
+            inst.setRemindStatus(1);
+            inst.setTakenResult(null);
+            inst.setPatientSubmitTime(null);
+            instanceRepository.save(inst);
+        }
+        log.info("规则 {} 立即下发完成，覆盖 {} 名患者", rule.getId(), patientIds.size());
     }
 
     private boolean isRuleInDateRange(MedicationReminderRule rule, LocalDate date) {

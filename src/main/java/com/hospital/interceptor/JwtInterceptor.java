@@ -64,12 +64,9 @@ public class JwtInterceptor implements HandlerInterceptor {
         
         // 从请求头获取 token 串
         String headerToken = request.getHeader("Authorization");
-        String token;
+        String token = null;
         if (headerToken != null && headerToken.startsWith("Bearer ")) {
             token = headerToken.substring(7);
-        } else {
-            // 尝试从请求参数获取token（用于某些特殊情况，如文件下载等）
-            token = request.getParameter("token");
         }
 
         // 验证token是否存在
